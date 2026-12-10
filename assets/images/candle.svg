@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#F7F5EF" />
+      <stop offset="100%" stop-color="#E6E1D6" />
+    </radialGradient>
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1E1D1A" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#1E1D1A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="amberJar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6B3C1B" />
+      <stop offset="28%" stop-color="#A66332" />
+      <stop offset="68%" stop-color="#874C22" />
+      <stop offset="100%" stop-color="#532C12" />
+    </linearGradient>
+    <linearGradient id="woodLid" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#987551" />
+      <stop offset="40%" stop-color="#BD9870" />
+      <stop offset="100%" stop-color="#7E5E3E" />
+    </linearGradient>
+    <radialGradient id="flameGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFD479" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#FFD479" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)" />
+  <ellipse cx="275" cy="472" rx="135" ry="22" fill="url(#shadow)" />
+  <ellipse cx="428" cy="474" rx="78" ry="14" fill="url(#shadow)" />
+
+  <!-- Subtle flame warmth -->
+  <circle cx="275" cy="182" r="78" fill="url(#flameGlow)" />
+
+  <!-- Amber glass vessel -->
+  <path d="M180 232 L180 442 A95 24 0 0 0 370 442 L370 232 Z" fill="url(#amberJar)" />
+  <!-- Glass rim & soy wax surface -->
+  <ellipse cx="275" cy="232" rx="95" ry="24" fill="#B5723F" stroke="#76421C" stroke-width="3" />
+  <ellipse cx="275" cy="236" rx="86" ry="19" fill="#EFE7D6" />
+  <!-- Wick & gentle candle flame -->
+  <line x1="275" y1="234" x2="275" y2="216" stroke="#2A2622" stroke-width="3" />
+  <path d="M275 168 C288 188, 288 214, 275 218 C262 214, 262 188, 275 168 Z" fill="#FFAA3B" />
+  <path d="M275 184 C282 196, 282 212, 275 215 C268 212, 268 196, 275 184 Z" fill="#FFF3C4" />
+
+  <!-- Minimal paper label -->
+  <path d="M206 292 Q275 306 344 292 L344 398 Q275 412 206 398 Z" fill="#F4F0E6" />
+  <line x1="232" y1="326" x2="318" y2="326" stroke="#292826" stroke-width="3" stroke-linecap="round" />
+  <line x1="246" y1="346" x2="304" y2="346" stroke="#7A766E" stroke-width="2" stroke-linecap="round" />
+  <line x1="254" y1="364" x2="296" y2="364" stroke="#A6A198" stroke-width="2" stroke-linecap="round" />
+
+  <!-- Glass highlight -->
+  <path d="M198 258 L198 424" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="8" stroke-linecap="round" />
+
+  <!-- Resting wooden lid beside candle -->
+  <ellipse cx="428" cy="456" rx="64" ry="16" fill="url(#woodLid)" />
+  <rect x="364" y="438" width="128" height="18" fill="url(#woodLid)" />
+  <ellipse cx="428" cy="438" rx="64" ry="16" fill="#C6A27B" stroke="#96734E" stroke-width="1.5" />
+</svg>

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#F7F5F0" />
+      <stop offset="100%" stop-color="#E6E1D7" />
+    </radialGradient>
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1E1D1A" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#1E1D1A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="canvasBody" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3E3E3B" />
+      <stop offset="60%" stop-color="#292927" />
+      <stop offset="100%" stop-color="#1C1C1A" />
+    </linearGradient>
+    <linearGradient id="flap" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#484844" />
+      <stop offset="100%" stop-color="#30302D" />
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)" />
+  <ellipse cx="300" cy="482" rx="185" ry="26" fill="url(#shadow)" />
+
+  <!-- Shoulder strap -->
+  <path d="M168 250 C140 120, 460 120, 432 250" fill="none" stroke="#232321" stroke-width="24" stroke-linecap="round" />
+  <path d="M168 250 C140 120, 460 120, 432 250" fill="none" stroke="#4D4D49" stroke-width="2" stroke-dasharray="6 6" />
+
+  <!-- Side hardware clips -->
+  <rect x="142" y="236" width="24" height="32" rx="5" fill="#77746D" />
+  <rect x="434" y="236" width="24" height="32" rx="5" fill="#77746D" />
+
+  <!-- Main canvas bag body -->
+  <rect x="152" y="216" width="296" height="236" rx="28" fill="url(#canvasBody)" />
+  <!-- Front cargo pocket -->
+  <rect x="174" y="294" width="252" height="134" rx="18" fill="#232321" stroke="#454541" stroke-width="1.5" />
+  <!-- Top flap -->
+  <path d="M152 244 C152 224, 168 212, 188 212 L412 212 C432 212, 448 224, 448 244 L448 312 C448 326, 436 336, 422 336 L178 336 C164 336, 152 326, 152 312 Z" fill="url(#flap)" />
+
+  <!-- Matte aluminum buckle straps -->
+  <rect x="218" y="302" width="20" height="62" rx="4" fill="#181816" />
+  <rect x="362" y="302" width="20" height="62" rx="4" fill="#181816" />
+  <rect x="215" y="328" width="26" height="14" rx="3" fill="#B5B0A6" />
+  <rect x="359" y="328" width="26" height="14" rx="3" fill="#B5B0A6" />
+
+  <!-- Subtle leather brand patch -->
+  <rect x="275" y="378" width="50" height="20" rx="4" fill="#A66E4E" />
+  <line x1="286" y1="388" x2="314" y2="388" stroke="#EFECE5" stroke-opacity="0.7" stroke-width="2" stroke-linecap="round" />
+</svg>

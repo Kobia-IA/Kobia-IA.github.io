@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#F6F5F0" />
+      <stop offset="100%" stop-color="#E5E1D6" />
+    </radialGradient>
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1E1D1A" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#1E1D1A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="olive" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3E4B3C" />
+      <stop offset="28%" stop-color="#5B6B58" />
+      <stop offset="68%" stop-color="#4A5847" />
+      <stop offset="100%" stop-color="#2D372C" />
+    </linearGradient>
+    <linearGradient id="steel" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9A9A96" />
+      <stop offset="32%" stop-color="#E2E2DC" />
+      <stop offset="70%" stop-color="#B8B8B2" />
+      <stop offset="100%" stop-color="#767672" />
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)" />
+  <ellipse cx="300" cy="492" rx="95" ry="18" fill="url(#shadow)" />
+
+  <!-- Carry loop handle -->
+  <path d="M268 118 C268 88, 332 88, 332 118" fill="none" stroke="#2D372C" stroke-width="11" stroke-linecap="round" />
+
+  <!-- Brushed steel cap -->
+  <rect x="258" y="114" width="84" height="36" rx="8" fill="url(#steel)" />
+  <rect x="262" y="148" width="76" height="8" rx="3" fill="#232922" />
+
+  <!-- Bottle neck and tapered shoulder -->
+  <path d="M262 156 L338 156 L342 182 C366 196, 376 218, 376 248 L376 458 C376 476, 362 486, 344 486 L256 486 C238 486, 224 476, 224 458 L224 248 C224 218, 234 196, 258 182 Z" fill="url(#olive)" />
+
+  <!-- Bottom steel rim -->
+  <path d="M224 458 L376 458 C376 476, 362 486, 344 486 L256 486 C238 486, 224 476, 224 458 Z" fill="url(#steel)" fill-opacity="0.88" />
+
+  <!-- Minimalist vertical studio highlight -->
+  <path d="M254 232 L254 446" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="10" stroke-linecap="round" />
+  <!-- Subtle engraved ring -->
+  <line x1="224" y1="454" x2="376" y2="454" stroke="#232922" stroke-opacity="0.35" stroke-width="2" />
+</svg>

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#F6F4EF" />
+      <stop offset="100%" stop-color="#E7E3DA" />
+    </radialGradient>
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1E1D1A" stop-opacity="0.22" />
+      <stop offset="65%" stop-color="#1E1D1A" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#1E1D1A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="band" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3A3A38" />
+      <stop offset="50%" stop-color="#222220" />
+      <stop offset="100%" stop-color="#151513" />
+    </linearGradient>
+    <linearGradient id="cup" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#343432" />
+      <stop offset="55%" stop-color="#20201E" />
+      <stop offset="100%" stop-color="#141413" />
+    </linearGradient>
+    <linearGradient id="metal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D4CFC4" />
+      <stop offset="50%" stop-color="#A39D92" />
+      <stop offset="100%" stop-color="#6F6A62" />
+    </linearGradient>
+    <linearGradient id="cushion" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2A2A28" />
+      <stop offset="100%" stop-color="#161614" />
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)" />
+  <ellipse cx="300" cy="480" rx="165" ry="26" fill="url(#shadow)" />
+
+  <!-- Headband outer arc -->
+  <path d="M168 308 C168 175, 432 175, 432 308" fill="none" stroke="url(#band)" stroke-width="28" stroke-linecap="round" />
+  <!-- Headband inner cushion -->
+  <path d="M185 288 C198 192, 402 192, 415 288" fill="none" stroke="#181816" stroke-width="11" stroke-linecap="round" />
+  <!-- Brushed metal sliders -->
+  <rect x="157" y="295" width="14" height="58" rx="7" fill="url(#metal)" />
+  <rect x="429" y="295" width="14" height="58" rx="7" fill="url(#metal)" />
+
+  <!-- Left earcup assembly -->
+  <ellipse cx="194" cy="382" rx="32" ry="74" transform="rotate(-8 194 382)" fill="url(#cushion)" />
+  <ellipse cx="176" cy="384" rx="44" ry="78" transform="rotate(-8 176 384)" fill="url(#cup)" />
+  <ellipse cx="173" cy="384" rx="28" ry="52" transform="rotate(-8 173 384)" fill="none" stroke="#454542" stroke-width="1.5" />
+  <circle cx="168" cy="385" r="7" fill="url(#metal)" />
+  <path d="M150 322 C164 314, 180 315, 190 323" fill="none" stroke="#4A4A46" stroke-width="2" stroke-linecap="round" />
+
+  <!-- Right earcup assembly -->
+  <ellipse cx="406" cy="382" rx="32" ry="74" transform="rotate(8 406 382)" fill="url(#cushion)" />
+  <ellipse cx="424" cy="384" rx="44" ry="78" transform="rotate(8 424 384)" fill="url(#cup)" />
+  <ellipse cx="427" cy="384" rx="28" ry="52" transform="rotate(8 427 384)" fill="none" stroke="#454542" stroke-width="1.5" />
+  <circle cx="432" cy="385" r="7" fill="url(#metal)" />
+  <path d="M410 323 C420 315, 436 314, 450 322" fill="none" stroke="#4A4A46" stroke-width="2" stroke-linecap="round" />
+
+  <!-- Subtle specular highlight on top of headband -->
+  <path d="M235 198 C275 186, 325 186, 365 198" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="4" stroke-linecap="round" />
+</svg>

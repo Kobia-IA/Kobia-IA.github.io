@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#F6F5F1" />
+      <stop offset="100%" stop-color="#E6E2D9" />
+    </radialGradient>
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1E1D1A" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#1E1D1A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="shell" x1="20%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#B9B5AC" />
+      <stop offset="45%" stop-color="#9A968E" />
+      <stop offset="100%" stop-color="#6E6B64" />
+    </linearGradient>
+    <linearGradient id="grip" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5B5852" />
+      <stop offset="100%" stop-color="#3C3A36" />
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)" />
+  <ellipse cx="300" cy="462" rx="145" ry="26" fill="url(#shadow)" />
+
+  <g transform="translate(300 305) rotate(-18) translate(-300 -305)">
+    <!-- Mouse base skirt -->
+    <path d="M206 270 C200 175, 240 132, 305 132 C372 132, 412 185, 404 282 C398 375, 378 448, 304 452 C228 455, 212 372, 206 270 Z" fill="#46443F" />
+    <!-- Ergonomic contoured top shell -->
+    <path d="M208 262 C202 170, 244 126, 306 126 C370 126, 408 178, 400 274 C394 366, 372 436, 304 440 C234 443, 214 364, 208 262 Z" fill="url(#shell)" />
+
+    <!-- Thumb rest contour -->
+    <path d="M208 262 C228 286, 232 355, 222 396 C210 362, 204 310, 208 262 Z" fill="url(#grip)" />
+    <!-- Side buttons -->
+    <rect x="211" y="276" width="7" height="28" rx="3.5" fill="#2A2926" />
+    <rect x="213" y="310" width="7" height="28" rx="3.5" fill="#2A2926" />
+
+    <!-- Left / Right button split seam -->
+    <path d="M306 126 L306 244" stroke="#5E5B55" stroke-width="2" />
+    <path d="M214 238 Q306 254 396 238" fill="none" stroke="#6E6B64" stroke-width="1.5" stroke-opacity="0.5" />
+
+    <!-- Machined scroll wheel -->
+    <rect x="296" y="164" width="20" height="46" rx="10" fill="#2E2D2A" stroke="#D5D0C6" stroke-width="1.5" />
+    <line x1="299" y1="176" x2="313" y2="176" stroke="#7A766E" stroke-width="1.5" />
+    <line x1="299" y1="184" x2="313" y2="184" stroke="#7A766E" stroke-width="1.5" />
+    <line x1="299" y1="192" x2="313" y2="192" stroke="#7A766E" stroke-width="1.5" />
+    <line x1="299" y1="200" x2="313" y2="200" stroke="#7A766E" stroke-width="1.5" />
+
+    <!-- Specular curve -->
+    <path d="M342 158 C372 195, 376 285, 355 378" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="6" stroke-linecap="round" />
+  </g>
+</svg>
