@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DuAnBaoMat</title>
+    <style>
+        /* --- BIẾN MÀU SẮC & FONTS --- */
+        :root {
+            --bg-color: #0b0c10;
+            --text-main: #ffffff;
+            --text-muted: #a0a0a0;
+            --nav-bg: rgba(11, 12, 16, 0.95);
+            --border-color: #2a2a2a;
+            --btn-bg: #ffffff;
+            --btn-text: #000000;
+            --btn-hover: #e0e0e0;
+            --accent-glow: #00f0ff;
+            --accent-glow-2: #7000ff;
+            --font-main: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent; /* Xóa viền xanh khi chạm trên mobile */
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: var(--font-main);
+            overflow-x: hidden;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* --- BACKGROUND PARTICLES --- */
+        .bg-particles {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: -1;
+            overflow: hidden;
+            background: radial-gradient(circle at 50% 50%, #15171e 0%, var(--bg-color) 70%);
+        }
+
+        .bg-particles::before, .bg-particles::after {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background-image: 
+                radial-gradient(var(--accent-glow) 1px, transparent 1px),
+                radial-gradient(var(--accent-glow-2) 1.5px, transparent 1.5px);
+            background-size: 100px 100px, 150px 150px;
+            background-position: 0 0, 40px 60px;
+            opacity: 0.15;
+        }
+        .bg-particles::after {
+            background-size: 200px 200px, 250px 250px;
+            background-position: 50px 50px, 100px 20px;
+            opacity: 0.1;
+        }
+
+        /* --- HEADER & NAVBAR --- */
+        header {
+            position: fixed;
+            top: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 20px;
+            background: var(--nav-bg);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border-color);
+            z-index: 100;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            font-size: 20px;
+            font-weight: 600;
+            gap: 10px;
+            cursor: pointer;
+            z-index: 101; /* Luôn nổi lên trên */
+        }
+
+        .logo-icon {
+            color: var(--accent-glow);
+            font-size: 24px;
+        }
+
+        /* Nút Menu Hamburger (Chỉ hiện trên Mobile) */
+        .menu-toggle {
+            display: none;
+            font-size: 24px;
+            color: var(--text-main);
+            background: none;
+            border: none;
+            cursor: pointer;
+            z-index: 101;
+        }
+
+        /* Container chứa Nav và Actions */
+        .nav-container {
+            display: flex;
+            align-items: center;
+            gap: 40px;
+        }
+
+        nav {
+            display: flex;
+            gap: 30px;
+            align-items: center;
+        }
+
+        .nav-item {
+            position: relative;
+            cursor: pointer;
+            font-size: 14px;
+            color: var(--text-muted);
+            transition: color 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            padding: 10px 0;
+        }
+
+        .nav-item:hover {
+            color: var(--text-main);
+        }
+
+        .nav-item.active::after {
+            content: '▼';
+            font-size: 8px;
+            margin-left: 4px;
+        }
+
+        /* --- MEGA MENU DROPDOWN (Desktop) --- */
+        .dropdown {
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            transform: translateX(-50%) translateY(10px);
+            background: #121318;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 24px;
+            width: 600px;
+            display: flex;
+            gap: 20px;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+        }
+
+        .nav-item:hover .dropdown {
+            opacity: 1;
+            visibility: visible;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .dropdown-left {
+            width: 35%;
+            border-right: 1px solid var(--border-color);
+            padding-right: 20px;
+        }
+        
+        .dropdown-left h3 {
+            font-size: 16px;
+            margin-bottom: 15px;
+            color: var(--text-main);
+        }
+
+        .dropdown-left p {
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-bottom: 15px;
+            line-height: 1.5;
+        }
+
+        .btn-small {
+            padding: 8px 16px;
+            background: #1f2026;
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            border-radius: 20px;
+            font-size: 13px;
+            cursor: pointer;
+            width: 100%;
+        }
+
+        .dropdown-right {
+            width: 65%;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .dropdown-link {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px;
+            border-radius: 8px;
+            transition: background 0.2s;
+            color: var(--text-muted);
+            text-decoration: none;
+        }
+
+        .dropdown-link:hover {
+            background: #1f2026;
+            color: var(--text-main);
+        }
+
+        .dropdown-link i {
+            font-size: 18px;
+            color: var(--accent-glow);
+            width: 24px;
+            text-align: center;
+        }
+
+        .dropdown-link-text {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .dropdown-link-title {
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .dropdown-link-desc {
+            font-size: 12px;
+            color: #666;
+        }
+
+        /* --- NAV ACTIONS --- */
+        .nav-actions {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            text-decoration: none;
+        }
+        
+        .btn-outline:hover {
+            background: rgba(255,255,255,0.1);
+        }
+
+        .btn-primary {
+            background: var(--btn-bg);
+            color: var(--btn-text);
+            border: none;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            text-decoration: none;
+        }
+
+        .btn-primary:hover {
+            background: var(--btn-hover);
+        }
+
+        /* --- HERO SECTION --- */
+        .hero {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 100px 20px 40px 20px;
+            z-index: 10;
+        }
+
+        .hero-logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 16px;
+            font-weight: 500;
+            margin-bottom: 30px;
+            color: var(--text-muted);
+        }
+
+        .hero h1 {
+            font-size: clamp(32px, 8vw, 80px); /* Tự động thu nhỏ trên mobile */
+            font-weight: 500;
+            line-height: 1.2;
+            letter-spacing: -0.02em;
+            max-width: 1000px;
+            margin-bottom: 30px;
+        }
+
+        .text-gradient {
+            background: linear-gradient(90deg, #ffffff, #a0a0a0);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .hero-buttons {
+            display: flex;
+            gap: 15px;
+            width: 100%;
+            justify-content: center;
+        }
+
+        .hero-buttons .btn-outline,
+        .hero-buttons .btn-primary {
+            padding: 14px 28px;
+            font-size: 16px;
+        }
+
+        /* Icons */
+        .arrow-icon::after { content: '↗'; font-size: 12px; margin-left: 5px; }
+        .download-icon::after { content: '↓'; font-size: 14px; margin-left: 5px; }
+
+        /* Lớp phủ mờ (Overlay) khi mở menu mobile */
+        .mobile-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0,0,0,0.7);
+            backdrop-filter: blur(5px);
+            z-index: 98;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+        .mobile-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* --- RESPONSIVE (MOBILE & TABLET) --- */
+        @media (max-width: 900px) {
+            /* Hiển thị nút Hamburger */
+            .menu-toggle {
+                display: block;
+            }
+
+            /* Biến Nav Container thành Menu Trượt từ phải sang */
+            .nav-container {
+                position: fixed;
+                top: 0;
+                right: -100%; /* Ẩn ra khỏi màn hình */
+                width: 80%;
+                max-width: 350px;
+                height: 100vh;
+                background: #0f1014;
+                flex-direction: column;
+                align-items: flex-start;
+                padding: 80px 20px 30px 20px;
+                transition: right 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+                z-index: 99;
+                overflow-y: auto;
+                border-left: 1px solid var(--border-color);
+            }
+
+            /* Khi menu được kích hoạt */
+            .nav-container.active {
+                right: 0;
+            }
+
+            /* Chỉnh lại Nav dọc */
+            nav {
+                flex-direction: column;
+                width: 100%;
+                align-items: flex-start;
+                gap: 0;
+            }
+
+            .nav-item {
+                width: 100%;
+                padding: 15px 0;
+                border-bottom: 1px solid var(--border-color);
+                justify-content: space-between;
+                font-size: 16px;
+                color: var(--text-main);
+            }
+
+            .nav-item.active::after {
+                content: '+'; /* Đổi mũi tên thành dấu cộng trên mobile */
+                font-size: 18px;
+                font-weight: 300;
+            }
+
+            .nav-item.active.open::after {
+                content: '-'; /* Đổi thành dấu trừ khi mở */
+            }
+
+            /* --- XỬ LÝ DROPDOWN TRÊN MOBILE --- */
+            .dropdown {
+                position: static;
+                transform: none;
+                width: 100%;
+                opacity: 1;
+                visibility: visible;
+                box-shadow: none;
+                background: transparent;
+                border: none;
+                padding: 0;
+                display: none; /* Ẩn mặc định */
+                flex-direction: column;
+                margin-top: 10px;
+            }
+
+            /* Khi dropdown được click mở */
+            .nav-item.active.open .dropdown {
+                display: flex;
+            }
+
+            .dropdown-left {
+                width: 100%;
+                border-right: none;
+                border-bottom: 1px solid #222;
+                padding-right: 0;
+                padding-bottom: 15px;
+                margin-bottom: 15px;
+            }
+
+            .dropdown-right {
+                width: 100%;
+            }
+
+            .dropdown-link {
+                padding: 12px 10px;
+            }
+
+            /* Đưa các nút Action xuống dưới cùng menu mobile */
+            .nav-actions {
+                flex-direction: column;
+                width: 100%;
+                margin-top: 30px;
+                gap: 10px;
+            }
+
+            .nav-actions button, .nav-actions a {
+                width: 100%;
+                padding: 12px;
+            }
+
+            /* Chỉnh Hero cho Mobile */
+            .hero h1 {
+                font-size: 38px;
+                margin-bottom: 25px;
+            }
+            
+            .hero-buttons {
+                flex-direction: column; /* Xếp nút theo chiều dọc */
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Background hiệu ứng hạt -->
+    <div class="bg-particles"></div>
+    
+    <!-- Lớp phủ mờ -->
+    <div class="mobile-overlay" id="mobileOverlay"></div>
+
+    <!-- Thanh điều hướng -->
+    <header>
+        <div class="logo">
+            <span class="logo-icon">🛡️</span>
+            DuAnBaoMat
+        </div>
+
+        <!-- Nút Hamburger -->
+        <button class="menu-toggle" id="menuToggle">☰</button>
+
+        <!-- Menu Container (Sẽ trượt trên mobile) -->
+        <div class="nav-container" id="navContainer">
+            <nav>
+                <!-- Thêm id để JS bắt sự kiện click trên mobile -->
+                <div class="nav-item active" id="productsMenu">
+                    Sản phẩm
+                    <!-- Mega Menu Dropdown -->
+                    <div class="dropdown">
+                        <div class="dropdown-left">
+                            <h3>Khám phá hệ sinh thái bảo mật</h3>
+                            <p>Giải pháp toàn diện bảo vệ dữ liệu và quyền riêng tư của bạn.</p>
+                            <button class="btn-small">Xem tổng quan</button>
+                        </div>
+                        <div class="dropdown-right">
+                            <a href="#" class="dropdown-link">
+                                <i>💻</i>
+                                <div class="dropdown-link-text">
+                                    <span class="dropdown-link-title">DuAnBaoMat App</span>
+                                    <span class="dropdown-link-desc">Bảo vệ máy tính toàn diện</span>
+                                </div>
+                            </a>
+                            <a href="#" class="dropdown-link">
+                                <i>🧩</i>
+                                <div class="dropdown-link-text">
+                                    <span class="dropdown-link-title">Trình duyệt Extension</span>
+                                    <span class="dropdown-link-desc">Chặn theo dõi & quảng cáo</span>
+                                </div>
+                            </a>
+                            <a href="#" class="dropdown-link">
+                                <i>⚡</i>
+                                <div class="dropdown-link-text">
+                                    <span class="dropdown-link-title">VPN Tốc độ cao</span>
+                                    <span class="dropdown-link-desc">Mã hóa kết nối an toàn</span>
+                                </div>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <div class="nav-item">Giải pháp</div>
+                <div class="nav-item">Hoạt Động</div>
+                <div class="nav-item">Thông Tin</div>
+            </nav>
+
+            <!-- Các nút Action (Sẽ nằm dưới cùng trong menu mobile) -->
+            <div class="nav-actions">
+                <a href="#" class="btn-outline arrow-icon">Mở Web App</a>
+                <a href="#" class="btn-primary download-icon">Tải xuống</a>
+            </div>
+        </div>
+    </header>
+
+    <!-- Phần nội dung chính (Hero) -->
+    <main class="hero">
+        <div class="hero-logo">
+            <span style="font-size: 20px;">🛡️</span> DuAnBaoMat Platform
+        </div>
+        
+        <h1 class="text-gradient">
+            Trải nghiệm sự an tâm<br>với nền tảng bảo mật thế hệ mới
+        </h1>
+
+        <div class="hero-buttons">
+            <a href="#" class="btn-outline">Mở Web App</a>
+            <a href="#" class="btn-primary download-icon">Tải xuống ngay</a>
+        </div>
+    </main>
+
+    <!-- JAVASCRIPT XỬ LÝ MENU MOBILE -->
+    <script>
+        const menuToggle = document.getElementById('menuToggle');
+        const navContainer = document.getElementById('navContainer');
+        const mobileOverlay = document.getElementById('mobileOverlay');
+        const productsMenu = document.getElementById('productsMenu');
+
+        // Hàm mở/đóng menu
+        function toggleMenu() {
+            navContainer.classList.toggle('active');
+            mobileOverlay.classList.toggle('active');
+            
+            // Đổi icon ☰ thành ✕ khi mở
+            if (navContainer.classList.contains('active')) {
+                menuToggle.innerHTML = '✕';
+                document.body.style.overflow = 'hidden'; // Chặn cuộn trang khi mở menu
+            } else {
+                menuToggle.innerHTML = '☰';
+                document.body.style.overflow = '';
+            }
+        }
+
+        // Bắt sự kiện click nút Hamburger
+        menuToggle.addEventListener('click', toggleMenu);
+
+        // Bắt sự kiện click lớp phủ mờ để đóng menu
+        mobileOverlay.addEventListener('click', toggleMenu);
+
+        // Xử lý Dropdown (Mega Menu) trên Mobile
+        // Trên desktop, nó tự hiện khi hover. Trên mobile, phải click mới hiện.
+        productsMenu.addEventListener('click', function(e) {
+            // Chỉ chạy logic này trên mobile (màn hình < 900px)
+            if (window.innerWidth <= 900) {
+                // Nếu click trúng vào thẻ <a> bên trong dropdown thì không toggle menu
+                if(e.target.closest('.dropdown-link')) return;
+                
+                this.classList.toggle('open');
+            }
+        });
+    </script>
+</body>
+</html>
