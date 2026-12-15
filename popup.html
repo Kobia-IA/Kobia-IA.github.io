@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShieldGuard</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #09090b;
+      --surface: #121215;
+      --surface-hover: #18181c;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #fafafa;
+      --text-secondary: #a1a1aa;
+      --muted: #71717a;
+      --safe: #22c55e;
+      --warning: #eab308;
+      --danger: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      width: 332px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+    }
+
+    .brand-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .shield-state {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--safe);
+      flex-shrink: 0;
+    }
+
+    .dot.warning { background: var(--warning); }
+    .dot.danger { background: var(--danger); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .hero-top {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .score-block {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+    }
+
+    .score-num {
+      font-size: 36px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .score-max {
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .status-pill.warning {
+      border-color: rgba(234, 179, 8, 0.35);
+      color: #fde047;
+    }
+
+    .status-pill.danger {
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+    }
+
+    .score-meter {
+      width: 100%;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+
+    .score-meter-fill {
+      height: 100%;
+      width: 100%;
+      background: var(--text);
+      transition: width 0.25s ease, background 0.25s ease;
+    }
+
+    .score-meter-fill.warning { background: var(--warning); }
+    .score-meter-fill.danger { background: var(--danger); }
+
+    .host-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .current-host {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .btn-trust {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-trust:hover:not(:disabled) {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .btn-trust.trusted {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: transparent;
+      color: var(--text-secondary);
+    }
+
+    .btn-trust.hidden {
+      display: none;
+    }
+
+    .reasons-box {
+      display: none;
+      margin-top: 12px;
+      padding-top: 11px;
+      border-top: 1px solid var(--border);
+    }
+
+    .reasons-box.visible {
+      display: block;
+    }
+
+    .reasons-list {
+      margin: 0;
+      padding-left: 15px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .reasons-list li + li {
+      margin-top: 4px;
+    }
+
+    .hint-note {
+      display: none;
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      padding: 7px 9px;
+      border-radius: 8px;
+    }
+
+    .hint-note.visible {
+      display: block;
+    }
+
+    .settings-card {
+      padding: 4px 14px;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+    }
+
+    .toggle-row + .toggle-row {
+      border-top: 1px solid var(--border);
+    }
+
+    .toggle-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 34px;
+      height: 19px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: #27272a;
+      border-radius: 999px;
+      transition: background 0.18s ease;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 13px;
+      height: 13px;
+      left: 3px;
+      top: 3px;
+      background: #a1a1aa;
+      border-radius: 50%;
+      transition: transform 0.18s ease, background 0.18s ease;
+    }
+
+    .switch input:checked + .slider {
+      background: var(--text);
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(15px);
+      background: var(--bg);
+    }
+
+    .wl-drawer {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .wl-summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 14px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .wl-summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .wl-summary:hover {
+      background: var(--surface-hover);
+    }
+
+    .wl-summary-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+
+    .wl-chevron {
+      transition: transform 0.18s ease;
+    }
+
+    .wl-drawer[open] .wl-chevron {
+      transform: rotate(180deg);
+    }
+
+    .wl-body {
+      padding: 0 14px 12px;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+
+    .wl-form {
+      display: flex;
+      gap: 6px;
+    }
+
+    .wl-input {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      color: var(--text);
+      font-size: 12px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .wl-input::placeholder {
+      color: var(--muted);
+    }
+
+    .wl-input:focus {
+      border-color: var(--border-strong);
+    }
+
+    .btn-add {
+      appearance: none;
+      border: none;
+      background: var(--text);
+      color: var(--bg);
+      font-weight: 600;
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+
+    .btn-add:hover {
+      opacity: 0.88;
+    }
+
+    .wl-list {
+      margin-top: 8px;
+      max-height: 112px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .wl-list:empty {
+      display: none;
+    }
+
+    .wl-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .wl-domain {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .wl-remove {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 15px;
+      line-height: 1;
+      padding: 0 3px;
+      transition: color 0.15s ease;
+    }
+
+    .wl-remove:hover {
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L4 5.5v6.1c0 5.1 3.4 9.7 8 10.9 4.6-1.2 8-5.8 8-10.9V5.5L12 2z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
+        </div>
+        <span class="brand-title">ShieldGuard</span>
+      </div>
+      <div class="shield-state">
+        <span id="headerDot" class="dot"></span>
+        <span id="headerStateText">Đang bảo vệ</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="hero-top">
+        <div class="score-block">
+          <span id="safetyScoreValue" class="score-num">100</span>
+          <span class="score-max">/ 100</span>
+        </div>
+        <span id="statusPill" class="status-pill">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusLabel">An toàn</span>
+        </span>
+      </div>
+
+      <div class="score-meter">
+        <div id="scoreMeterFill" class="score-meter-fill"></div>
+      </div>
+
+      <div class="host-row">
+        <div id="currentHost" class="current-host">—</div>
+        <button id="trustCurrentBtn" class="btn-trust hidden" type="button">Tin cậy</button>
+      </div>
+
+      <div id="reasonsBox" class="reasons-box">
+        <ul id="reasonsList" class="reasons-list"></ul>
+      </div>
+      <div id="fileAccessHint" class="hint-note"></div>
+    </section>
+
+    <section class="card settings-card">
+      <div class="toggle-row">
+        <span class="toggle-label">Quét liên kết khi di chuột</span>
+        <label class="switch">
+          <input id="toggleHover" type="checkbox" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <span class="toggle-label">Kiểm tra Safe Browsing</span>
+        <label class="switch">
+          <input id="toggleApi" type="checkbox" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </section>
+
+    <details id="whitelistDrawer" class="wl-drawer">
+      <summary class="wl-summary">
+        <span>Danh sách trắng</span>
+        <span class="wl-summary-meta">
+          <span id="whitelistCount">0</span>
+          <svg class="wl-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </span>
+      </summary>
+      <div class="wl-body">
+        <form id="whitelistForm" class="wl-form">
+          <input
+            id="whitelistInput"
+            class="wl-input"
+            type="text"
+            placeholder="Thêm tên miền (VD: example.com)"
+            autocomplete="off"
+          />
+          <button class="btn-add" type="submit">Thêm</button>
+        </form>
+        <div id="whitelistContainer" class="wl-list"></div>
+      </div>
+    </details>
+  </div>
+
+  <script src="riskEngine.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
