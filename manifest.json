@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "ShieldGuard - Anti-Phishing & Link Scanner",
+  "version": "1.0.0",
+  "description": "Cảnh báo lừa đảo, mã độc và quét tỷ lệ rủi ro liên kết khi di chuột theo thời gian thực (Heuristic + Google Safe Browsing v4).",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://safebrowsing.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ShieldGuard - Kiểm tra an toàn trang web",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["riskEngine.js", "content.js"],
+      "run_at": "document_end"
+    }
+  ]
+}
