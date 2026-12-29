@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#080B12" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="Squad Ping Web — Một chạm gọi cả đội vào game ngay lập tức, đồng bộ phòng realtime với Squad Ping Android."
+    />
+
+    <!-- PWA & iOS Safari Home Screen -->
+    <link rel="manifest" href="./manifest.json" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Squad Ping" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+
+    <title>Squad Ping Web</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="ambient-bg" aria-hidden="true"></div>
+
+    <!-- Floating toast / incoming banner -->
+    <div id="liveBanner" class="live-banner" hidden role="status" aria-live="polite">
+      <div class="live-banner-dot"></div>
+      <div class="live-banner-body">
+        <strong id="liveBannerTitle"></strong>
+        <span id="liveBannerText"></span>
+      </div>
+      <button type="button" id="liveBannerClose" class="icon-btn icon-btn-sm" aria-label="Đóng thông báo">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="app-shell">
+      <!-- ==================== SCREEN 1: SETUP NICKNAME ==================== -->
+      <main id="screenSetup" class="screen screen-setup" hidden>
+        <div class="brand-block">
+          <div class="brand-icon-frame">
+            <img src="./icons/icon-192.png" alt="Logo Squad Ping" width="96" height="96" />
+          </div>
+          <h1 class="brand-title">SQUAD PING</h1>
+          <span class="brand-web-tag">WEB EDITION</span>
+          <p class="brand-subtitle">
+            Một chạm gọi cả đội vào game — đồng bộ phòng realtime với app Android.
+          </p>
+        </div>
+
+        <section class="card card-elevated">
+          <h2 class="card-title">Đặt biệt danh của bạn</h2>
+          <p class="card-desc">
+            Anh em trong phòng sẽ thấy tên này trên lịch sử gọi và popup chuông báo.
+          </p>
+
+          <form id="setupForm" novalidate>
+            <label for="setupNicknameInput" class="sr-only">Biệt danh</label>
+            <div class="input-row">
+              <svg class="input-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="6" width="20" height="12" rx="6" />
+                <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
+              </svg>
+              <input
+                id="setupNicknameInput"
+                type="text"
+                placeholder="VD: Minh, Huy, Sói..."
+                maxlength="20"
+                autocomplete="nickname"
+                enterkeyhint="done"
+              />
+              <button type="button" id="setupNicknameClear" class="clear-btn" hidden aria-label="Xóa">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                  <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm3.7 12.3a1 1 0 0 1-1.4 1.4L12 13.4l-2.3 2.3a1 1 0 0 1-1.4-1.4l2.3-2.3-2.3-2.3a1 1 0 0 1 1.4-1.4l2.3 2.3 2.3-2.3a1 1 0 0 1 1.4 1.4L13.4 12Z" />
+                </svg>
+              </button>
+            </div>
+            <div class="field-meta">
+              <span id="setupError" class="field-error"></span>
+              <span id="setupCounter" class="field-counter">0/20</span>
+            </div>
+
+            <div class="ios-tip-box">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                <polyline points="16 6 12 2 8 6" />
+                <line x1="12" y1="2" x2="12" y2="15" />
+              </svg>
+              <p>
+                <strong>Dùng iPhone?</strong> Mở bằng <b>Safari</b> → <b>Chia sẻ</b> →
+                <b>Thêm vào Màn hình chính</b> để nhận thông báo tốt nhất.
+              </p>
+            </div>
+
+            <button type="submit" id="setupSubmitBtn" class="cta-btn cta-red">
+              <span>Tiếp tục vào chọn phòng</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </button>
+          </form>
+        </section>
+      </main>
+
+      <!-- ==================== SCREEN 2: ROOM JOIN / CREATE ==================== -->
+      <main id="screenRoom" class="screen screen-room" hidden>
+        <header class="top-bar">
+          <button type="button" id="roomBackBtn" class="icon-btn" hidden aria-label="Quay lại phòng hiện tại">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+          <div id="roomBrandBadge" class="brand-pill">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+              <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" />
+            </svg>
+            <span>SQUAD PING</span>
+          </div>
+
+          <button type="button" id="roomUserPill" class="user-pill" aria-label="Đổi biệt danh">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20a8 8 0 0 1 16 0" />
+            </svg>
+            <span id="roomUserName" class="ellipsis"></span>
+          </button>
+        </header>
+
+        <section class="heading-block">
+          <h2>Chọn hoặc tạo phòng</h2>
+          <p>
+            Mỗi nhóm bạn một mã phòng 6 ký tự riêng — gọi đúng anh em trên cả Android và Web/iPhone.
+          </p>
+        </section>
+
+        <div id="roomConfigWarning" class="warn-box" hidden>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M12 9v4M12 17h.01" />
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+          </svg>
+          <div>
+            <strong>Chưa dán cấu hình Firebase!</strong>
+            <p>
+              Hãy mở file <code>firebaseConfig.js</code> và dán config Web App của project
+              <code>squad-ping</code> để tạo hoặc tham gia phòng thật.
+            </p>
+            <button type="button" id="enterDemoBtn" class="mini-link-btn">
+              Xem thử giao diện &amp; test chuông báo
+            </button>
+          </div>
+        </div>
+
+        <div class="tab-bar" role="tablist" aria-label="Chế độ phòng">
+          <button
+            type="button"
+            id="tabJoinBtn"
+            class="tab-btn active-cyan"
+            role="tab"
+            aria-selected="true"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+              <polyline points="10 17 15 12 10 7" />
+              <line x1="15" y1="12" x2="3" y2="12" />
+            </svg>
+            <span>Tham gia phòng</span>
+          </button>
+          <button
+            type="button"
+            id="tabCreateBtn"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+            <span>Tạo phòng mới</span>
+          </button>
+        </div>
+
+        <section class="card card-elevated">
+          <!-- Join Form -->
+          <form id="joinForm" novalidate>
+            <label for="joinCodeInput" class="field-label">MÃ PHÒNG (6 KÝ TỰ)</label>
+            <div class="input-row">
+              <svg class="input-icon cyan" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="7.5" cy="15.5" r="4.5" />
+                <path d="m10.7 12.3 9.3-9.3M16 7l3 3M13.5 9.5l2.5 2.5" />
+              </svg>
+              <input
+                id="joinCodeInput"
+                class="code-input"
+                type="text"
+                placeholder="VD: ABC234"
+                maxlength="6"
+                autocapitalize="characters"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+
+            <label for="joinPasswordInput" class="field-label field-spacer">
+              MẬT KHẨU PHÒNG (NẾU CÓ)
+            </label>
+            <div class="input-row">
+              <svg class="input-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <rect x="4" y="11" width="16" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+              <input
+                id="joinPasswordInput"
+                type="password"
+                placeholder="Để trống nếu phòng không mật khẩu"
+                maxlength="24"
+                autocomplete="off"
+              />
+              <button type="button" class="toggle-pw-btn" data-target="joinPasswordInput" aria-label="Hiện/ẩn mật khẩu">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+
+            <div id="joinError" class="error-box" hidden></div>
+
+            <button type="submit" id="joinSubmitBtn" class="cta-btn cta-cyan">
+              <span>Vào phòng ngay</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </button>
+          </form>
+
+          <!-- Create Form -->
+          <form id="createForm" hidden novalidate>
+            <label for="createNameInput" class="field-label">TÊN PHÒNG</label>
+            <div class="input-row">
+              <svg class="input-icon red" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+              </svg>
+              <input
+                id="createNameInput"
+                type="text"
+                placeholder="VD: Squad Valorant"
+                maxlength="28"
+                autocomplete="off"
+              />
+            </div>
+
+            <label for="createPasswordInput" class="field-label field-spacer">
+              MẬT KHẨU PHÒNG (TÙY CHỌN)
+            </label>
+            <div class="input-row">
+              <svg class="input-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+              <input
+                id="createPasswordInput"
+                type="password"
+                placeholder="Để trống nếu muốn vào chỉ bằng mã"
+                maxlength="24"
+                autocomplete="new-password"
+              />
+              <button type="button" class="toggle-pw-btn" data-target="createPasswordInput" aria-label="Hiện/ẩn mật khẩu">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="info-note">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z" />
+              </svg>
+              <span>
+                Hệ thống tự sinh mã phòng 6 ký tự duy nhất — dùng chung ngay với anh em Android.
+              </span>
+            </div>
+
+            <div id="createError" class="error-box" hidden></div>
+
+            <button type="submit" id="createSubmitBtn" class="cta-btn cta-red">
+              <span>Tạo phòng &amp; Vào ngay</span>
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+          </form>
+        </section>
+      </main>
+
+      <!-- ==================== SCREEN 3: HOME ==================== -->
+      <main id="screenHome" class="screen screen-home" hidden>
+        <!-- Header -->
+        <header class="home-header">
+          <div class="room-info-col">
+            <div class="room-title-row">
+              <h1 id="homeRoomName" class="room-name ellipsis">Phòng Squad</h1>
+              <span id="homeLockIcon" class="lock-badge" hidden title="Phòng có mật khẩu">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+                  <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 0 1 4 0v3h-4V7Z" />
+                </svg>
+              </span>
+            </div>
+
+            <div class="meta-badges">
+              <button type="button" id="copyCodeBtn" class="code-pill" aria-label="Sao chép mã phòng">
+                <svg id="copyCodeIcon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="12" height="12" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+                <span id="copyCodeText">------</span>
+              </button>
+
+              <div class="status-pill" id="deviceCountPill">
+                <span id="deviceStatusDot" class="status-dot offline"></span>
+                <span id="deviceCountText">Đang kết nối...</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="home-header-actions">
+            <button type="button" id="homeUserPill" class="user-pill" aria-label="Đổi biệt danh">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 20a8 8 0 0 1 16 0" />
+              </svg>
+              <span id="homeUserName" class="ellipsis"></span>
+            </button>
+
+            <div class="mini-action-row">
+              <button type="button" id="soundToggleBtn" class="icon-pill-btn" aria-label="Bật/tắt âm chuông" title="Âm thanh chuông báo">
+                <svg id="soundOnIcon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                </svg>
+                <svg id="soundOffIcon" hidden viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
+                </svg>
+              </button>
+
+              <button type="button" id="roomMenuBtn" class="room-action-btn" aria-label="Đổi phòng hoặc rời phòng">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m16 3 4 4-4 4" />
+                  <path d="M20 7H4" />
+                  <path d="m8 21-4-4 4-4" />
+                  <path d="M4 17h16" />
+                </svg>
+                <span>Phòng</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Compact Firebase unconfigured banner -->
+        <div id="homeSetupBanner" class="warn-box compact" hidden>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M12 9v4M12 17h.01" />
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+          </svg>
+          <p>
+            Đang ở chế độ xem thử. Dán config Web App vào <code>firebaseConfig.js</code> để đồng bộ phòng thật với app Android.
+          </p>
+        </div>
+
+        <!-- Compact iPhone Safari PWA tip -->
+        <div id="iosBanner" class="ios-banner" hidden>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+            <polyline points="16 6 12 2 8 6" />
+            <line x1="12" y1="2" x2="12" y2="15" />
+          </svg>
+          <p>
+            <strong>iPhone:</strong> Mở bằng Safari → Chia sẻ → Thêm vào Màn hình chính để nhận thông báo tốt nhất.
+          </p>
+          <button type="button" id="iosBannerDismiss" class="icon-btn icon-btn-sm" aria-label="Ẩn hướng dẫn">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Android/Desktop Install PWA button -->
+        <button type="button" id="installPwaBtn" class="install-bar" hidden>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>Cài Squad Ping Web ra Màn hình chính</span>
+        </button>
+
+        <!-- Web Push (FCM) background notification control -->
+        <section id="webPushCard" class="web-push-card" hidden aria-live="polite">
+          <div class="web-push-row">
+            <div class="web-push-info">
+              <div class="web-push-icon" id="webPushIconWrap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+              </div>
+              <div class="web-push-text">
+                <strong id="webPushTitle">Thông báo nền (FCM)</strong>
+                <span id="webPushDesc">Nhận cuộc gọi cả khi tắt tab hoặc khóa màn hình.</span>
+              </div>
+            </div>
+
+            <button type="button" id="webPushBtn" class="web-push-btn">
+              Bật thông báo nền
+            </button>
+          </div>
+
+          <p id="webPushIosHint" class="web-push-ios-hint" hidden>
+            Trên iPhone, hãy bấm <b>Chia sẻ</b> → <b>Thêm vào Màn hình chính</b> rồi mở lại từ
+            icon ngoài màn hình để bật thông báo nền.
+          </p>
+        </section>
+
+        <!-- Quick game chips & custom message -->
+        <section class="card panel">
+          <div class="panel-top">
+            <span class="section-label">CHỌN NHANH GAME / LỜI NHẮN</span>
+          </div>
+
+          <div id="presetRow" class="chip-row" role="group" aria-label="Chọn nhanh game"></div>
+
+          <div class="message-input-row">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            <input
+              id="customMessageInput"
+              type="text"
+              placeholder="Lời nhắn riêng (mặc định: Vào quẩy ngay anh em!)"
+              maxlength="60"
+              enterkeyhint="done"
+            />
+            <button type="button" id="customMessageClear" class="clear-btn" hidden aria-label="Xóa lời nhắn">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+                <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm3.7 12.3a1 1 0 0 1-1.4 1.4L12 13.4l-2.3 2.3a1 1 0 0 1-1.4-1.4l2.3-2.3-2.3-2.3a1 1 0 0 1 1.4-1.4l2.3 2.3 2.3-2.3a1 1 0 0 1 1.4 1.4L13.4 12Z" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="preview-box">
+            <strong id="previewTitle"></strong>
+            <span id="previewBody"></span>
+          </div>
+        </section>
+
+        <!-- Centerpiece big ping button -->
+        <section class="button-stage">
+          <div class="ping-wrapper" id="pingWrapper">
+            <span class="pulse-ring pulse-a" aria-hidden="true"></span>
+            <span class="pulse-ring pulse-b" aria-hidden="true"></span>
+            <span class="shockwave-ring" id="shockwaveRing" aria-hidden="true"></span>
+
+            <svg class="cooldown-svg" viewBox="0 0 248 248" aria-hidden="true">
+              <circle
+                id="cooldownTrack"
+                cx="124"
+                cy="124"
+                r="110"
+                fill="none"
+                stroke="rgba(255, 46, 81, 0.24)"
+                stroke-width="2"
+              />
+              <circle
+                id="cooldownArc"
+                cx="124"
+                cy="124"
+                r="110"
+                fill="none"
+                stroke="#00E5FF"
+                stroke-width="6"
+                stroke-linecap="round"
+                transform="rotate(-90 124 124)"
+                hidden
+              />
+            </svg>
+
+            <button
+              type="button"
+              id="bigPingBtn"
+              class="big-ping-btn"
+              aria-label="Bấm để gọi anh em vào game"
+            >
+              <span class="ping-inner-rim" aria-hidden="true"></span>
+              <span id="pingBtnContent" class="ping-content">
+                <svg class="ping-bolt" viewBox="0 0 24 24" width="52" height="52" fill="currentColor">
+                  <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" />
+                </svg>
+                <span class="ping-title">GỌI ANH EM</span>
+                <span class="ping-sub">CHẠM ĐỂ PING</span>
+              </span>
+            </button>
+          </div>
+
+          <div class="feedback-slot">
+            <div id="feedbackPill" class="feedback-pill info" hidden role="status">
+              <span id="feedbackText"></span>
+            </div>
+            <p id="pingHintText" class="hint-text">
+              Phát chuông &amp; popup realtime tới mọi máy đang mở phòng này.
+            </p>
+          </div>
+
+          <div class="quick-tools">
+            <button type="button" id="testAlertBtn" class="ghost-tool-btn">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+              <span>Thử chuông báo</span>
+            </button>
+            <button type="button" id="iosGuideBtn" class="ghost-tool-btn">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 16v-4M12 8h.01" />
+              </svg>
+              <span>Hướng dẫn iPhone</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Realtime Ping History (5 latest) -->
+        <section class="card history-card">
+          <div class="history-header">
+            <div class="history-header-left">
+              <span id="historyLiveDot" class="live-dot"></span>
+              <span class="section-label">LỊCH SỬ GỌI GẦN ĐÂY</span>
+            </div>
+            <span class="history-meta">5 MỚI NHẤT</span>
+          </div>
+
+          <div id="historyBody" class="history-body"></div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ==================== MODAL: EDIT NICKNAME ==================== -->
+    <div id="modalNickname" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modalNicknameTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="modalNicknameTitle">Đổi biệt danh</h3>
+          <button type="button" class="icon-btn icon-btn-sm" data-close-modal="modalNickname" aria-label="Đóng">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <p class="modal-desc">Tên hiển thị của bạn trong phòng và trên popup cuộc gọi.</p>
+        <form id="editNicknameForm" novalidate>
+          <div class="input-row">
+            <input
+              id="editNicknameInput"
+              type="text"
+              maxlength="20"
+              placeholder="Nhập biệt danh mới..."
+              enterkeyhint="done"
+            />
+          </div>
+          <div id="editNicknameError" class="field-error modal-error"></div>
+          <div class="modal-actions">
+            <button type="button" class="btn-secondary" data-close-modal="modalNickname">Hủy</button>
+            <button type="submit" class="btn-primary-cyan">Lưu tên</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: ROOM MENU ==================== -->
+    <div id="modalRoomMenu" class="modal-backdrop sheet-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modalRoomMenuTitle">
+      <div class="sheet-card">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <h3 id="modalRoomMenuTitle" class="sheet-title">Phòng Squad</h3>
+        <p id="modalRoomMenuSub" class="sheet-sub">Mã phòng: ------</p>
+
+        <div class="sheet-actions">
+          <button type="button" id="sheetSwitchRoomBtn" class="sheet-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m16 3 4 4-4 4" />
+              <path d="M20 7H4" />
+              <path d="m8 21-4-4 4-4" />
+              <path d="M4 17h16" />
+            </svg>
+            <span>Đổi sang phòng khác</span>
+          </button>
+          <button type="button" id="sheetNotifyPermBtn" class="sheet-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span id="sheetNotifyPermText">Bật thông báo trình duyệt</span>
+          </button>
+          <button type="button" id="sheetLeaveRoomBtn" class="sheet-btn danger">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+            <span>Rời phòng</span>
+          </button>
+          <button type="button" class="sheet-btn cancel" data-close-modal="modalRoomMenu">
+            <span>Hủy</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: IPHONE GUIDE ==================== -->
+    <div id="modalIosGuide" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modalIosGuideTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="modalIosGuideTitle">Cài lên iPhone / Android</h3>
+          <button type="button" class="icon-btn icon-btn-sm" data-close-modal="modalIosGuide" aria-label="Đóng">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <ol class="guide-steps">
+          <li><strong>Bước 1:</strong> Mở link Squad Ping Web bằng <b>Safari</b> (trên iPhone).</li>
+          <li><strong>Bước 2:</strong> Chạm nút <b>Chia sẻ</b> (biểu tượng mũi tên đi lên ở cạnh dưới).</li>
+          <li><strong>Bước 3:</strong> Chọn <b>Thêm vào Màn hình chính</b> → bấm <b>Thêm</b>.</li>
+          <li><strong>Lưu ý:</strong> Chạm vào màn hình một lần mỗi phiên để iOS mở khóa chuông báo Web Audio.</li>
+        </ol>
+        <div class="modal-actions single">
+          <button type="button" class="btn-primary-cyan" data-close-modal="modalIosGuide">Đã hiểu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: INCOMING CALL POPUP ==================== -->
+    <div id="modalIncomingCall" class="incoming-overlay" hidden role="alertdialog" aria-modal="true" aria-labelledby="incomingCallerName">
+      <div class="incoming-top">
+        <div class="incoming-badge">
+          <span class="incoming-dot"></span>
+          <span>CUỘC GỌI VÀO GAME</span>
+        </div>
+        <p id="incomingRoomLabel" class="incoming-room">Squad • #------</p>
+      </div>
+
+      <div class="incoming-center">
+        <div class="incoming-wave-stage">
+          <span class="wave-ring wave-1" aria-hidden="true"></span>
+          <span class="wave-ring wave-2" aria-hidden="true"></span>
+          <span class="wave-ring wave-3" aria-hidden="true"></span>
+          <div class="incoming-avatar" id="incomingAvatar">G</div>
+        </div>
+
+        <h2 id="incomingCallerName" class="incoming-caller">Bạn của bạn</h2>
+        <p class="incoming-sub">đang gọi bạn vào chiến!</p>
+
+        <div class="incoming-message-card">
+          <span class="incoming-game-badge">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <rect x="2" y="6" width="20" height="12" rx="6" />
+              <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
+            </svg>
+            <span id="incomingGameName">Vào game ngay!</span>
+          </span>
+          <p id="incomingMessageText" class="incoming-msg">Vào quẩy ngay anh em!</p>
+        </div>
+      </div>
+
+      <div class="incoming-actions">
+        <div class="incoming-action-item">
+          <button type="button" id="incomingDismissBtn" class="call-circle-btn decline" aria-label="Tắt chuông">
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
+              <line x1="23" y1="1" x2="1" y2="23" />
+            </svg>
+          </button>
+          <span class="call-label decline">Tắt chuông</span>
+        </div>
+
+        <div class="incoming-action-item">
+          <button type="button" id="incomingJoinBtn" class="call-circle-btn accept" aria-label="Vào game ngay">
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="6" width="20" height="12" rx="6" />
+              <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
+            </svg>
+          </button>
+          <span class="call-label accept">Vào game ngay</span>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,86 @@
+/**
+ * Hằng số dùng chung — đồng bộ 100% với app Android "Squad Ping".
+ */
+
+export const FIREBASE_SDK_VERSION = '13.5.1';
+
+export const FIRESTORE_COLLECTIONS = {
+  ROOMS: 'rooms',
+  DEVICES: 'devices',
+  PINGS: 'pings',
+};
+
+export const EXPO_PUSH_API_URL = 'https://exp.host/--/api/v2/push/send';
+// Endpoint Cloudflare Worker chuyển tiếp Web Push (FCM) tới các máy Web/iPhone khác đã tắt tab.
+// Ví dụ: 'https://squad-ping-push.<ten-cua-ban>.workers.dev/web-push'
+export const WEB_PUSH_API_URL = 'DAN_URL_CLOUDFLARE_WORKER_WEB_PUSH_VAO_DAY';
+export const NOTIFICATION_CHANNEL_ID = 'squad-call-channel';
+export const NOTIFICATION_SOUND_FILE = 'default';
+export const NOTIFICATION_CATEGORY_ID = 'INCOMING_CALL';
+export const PUSH_TTL_SECONDS = 30;
+
+export const COOLDOWN_SECONDS = 15;
+export const PING_HISTORY_LIMIT = 5;
+export const MAX_NICKNAME_LENGTH = 20;
+export const MAX_MESSAGE_LENGTH = 60;
+export const ROOM_CODE_LENGTH = 6;
+export const MAX_ROOM_NAME_LENGTH = 28;
+export const MAX_ROOM_PASSWORD_LENGTH = 24;
+
+// Loại bỏ ký tự dễ nhầm lẫn (O/0, I/1) — khớp với app Android
+export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+// Chỉ tự phát chuông popup cho ping mới phát sinh trong vòng 2 phút gần nhất
+export const INCOMING_CALL_MAX_AGE_MS = 120 * 1000;
+
+export const STORAGE_KEYS = {
+  NICKNAME: 'squadping_web_nickname',
+  ROOM: 'squadping_web_room',
+  ROOM_CODE: 'squadping_web_room_code',
+  DEVICE_ID: 'squadping_web_device_id',
+  LAST_PING_AT: 'squadping_web_last_ping_at',
+  SOUND_ENABLED: 'squadping_web_sound_enabled',
+  IOS_GUIDE_DISMISSED: 'squadping_web_ios_guide_dismissed',
+  NOTIFY_ENABLED: 'squadping_web_notify_enabled',
+  WEB_PUSH_TOKEN: 'squadping_web_push_token',
+};
+
+export const GAME_PRESETS = [
+  {
+    id: 'now',
+    label: 'Vào game ngay!',
+    defaultMessage: 'Vào quẩy ngay anh em!',
+    accentColor: '#FF2E51',
+    icon: 'bolt',
+  },
+  {
+    id: 'valorant',
+    label: 'Valorant',
+    defaultMessage: 'Thiếu người, vào leo rank!',
+    accentColor: '#FF4655',
+    icon: 'crosshair',
+  },
+  {
+    id: 'gta',
+    label: 'GTA Online',
+    defaultMessage: 'Làm heist nào anh em!',
+    accentColor: '#22C55E',
+    icon: 'car',
+  },
+  {
+    id: 'minecraft',
+    label: 'Minecraft',
+    defaultMessage: 'Vào server xây tiếp đi!',
+    accentColor: '#38BDF8',
+    icon: 'cube',
+  },
+];
+
+export const AVATAR_PALETTE = [
+  '#FF2E51',
+  '#00E5FF',
+  '#22C55E',
+  '#A855F7',
+  '#F59E0B',
+  '#38BDF8',
+];

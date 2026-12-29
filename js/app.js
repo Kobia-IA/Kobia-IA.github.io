@@ -1,0 +1,1422 @@
+import { isFirebaseConfigured, isVapidConfigured } from '../firebaseConfig.js';
+import {
+  playSendConfirmBlip,
+  startIncomingRing,
+  stopIncomingRing,
+  unlockAudio,
+} from './audio.js';
+import {
+  COOLDOWN_SECONDS,
+  GAME_PRESETS,
+  INCOMING_CALL_MAX_AGE_MS,
+  MAX_NICKNAME_LENGTH,
+  ROOM_CODE_LENGTH,
+} from './constants.js';
+import {
+  createRoomAsync,
+  fetchRoomPushTargetsAsync,
+  getRoomByCodeAsync,
+  joinRoomAsync,
+  leaveWebDeviceRoomAsync,
+  recordPingAsync,
+  saveWebPushTokenAsync,
+  subscribeRecentRoomPingsAsync,
+  subscribeRoomDevicesAsync,
+  trySendExpoPushToAndroidAsync,
+  trySendWebPushToBrowsersAsync,
+  upsertWebDeviceAsync,
+} from './firestore.js';
+import {
+  enableWebPushAsync,
+  getNotificationPermission,
+  isWebPushSupported,
+  needsIosHomeScreenInstall,
+  refreshExistingWebPushTokenAsync,
+  registerMessagingServiceWorkerAsync,
+  subscribeForegroundMessagesAsync,
+} from './messaging.js';
+import {
+  clearStoredRoom,
+  getIosGuideDismissed,
+  getLastPingAt,
+  getOrCreateDeviceId,
+  getSoundEnabled,
+  getStoredNickname,
+  getStoredRoom,
+  getStoredWebPushToken,
+  saveIosGuideDismissed,
+  saveLastPingAt,
+  saveSoundEnabled,
+  saveStoredNickname,
+  saveStoredRoom,
+  saveStoredWebPushToken,
+} from './storage.js';
+import {
+  copyToClipboard,
+  formatPingTime,
+  isIosDevice,
+  isStandaloneMode,
+  normalizeRoomCode,
+  pickAvatarColor,
+} from './utils.js';
+
+const RING_CIRCUMFERENCE = 2 * Math.PI * 110;
+
+const state = {
+  deviceId: getOrCreateDeviceId(),
+  nickname: getStoredNickname(),
+  currentRoom: getStoredRoom(),
+  isSwitchingRoom: false,
+  isDemoMode: false,
+  selectedPresetId: GAME_PRESETS[0].id,
+  customMessage: '',
+  soundEnabled: getSoundEnabled(),
+  lastPingAt: getLastPingAt(),
+  cooldownLeft: 0,
+  isSending: false,
+  devices: { totalCount: 0, webCount: 0, androidCount: 0, expoTokens: [], webPushTokens: [] },
+  webPushToken: getStoredWebPushToken(),
+  isEnablingWebPush: false,
+  pings: [],
+  isLoadingPings: false,
+  firestoreError: null,
+  hasLoadedInitialPings: false,
+  handledPingIds: new Set(),
+  ownPendingPingWindowUntil: 0,
+  unsubDevices: null,
+  unsubPings: null,
+  cooldownTimer: null,
+  clockTimer: null,
+  feedbackTimer: null,
+  bannerTimer: null,
+  copyTimer: null,
+  deferredInstallPrompt: null,
+};
+
+const el = (id) => document.getElementById(id);
+
+function createSvgIcon(pathMarkup, size = 14) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2.1');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.innerHTML = pathMarkup;
+  return svg;
+}
+
+const PRESET_ICONS = {
+  bolt: '<polygon points="13 2 4 14 10 14 9 22 18 10 12 10 13 2" fill="currentColor" stroke="none"/>',
+  crosshair:
+    '<circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/>',
+  car: '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/><path d="M9.5 17h5"/>',
+  cube: '<path d="m21 16-9 5-9-5V8l9-5 9 5Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',
+};
+
+function getActivePreset() {
+  return GAME_PRESETS.find((item) => item.id === state.selectedPresetId) || GAME_PRESETS[0];
+}
+
+function getEffectiveMessage() {
+  const custom = state.customMessage.trim();
+  return custom.length > 0 ? custom : getActivePreset().defaultMessage;
+}
+
+function calcCooldownLeft(lastPingAtMs) {
+  if (!lastPingAtMs || lastPingAtMs <= 0) return 0;
+  const remainingMs = COOLDOWN_SECONDS * 1000 - (Date.now() - lastPingAtMs);
+  return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
+}
+
+function renderScreens() {
+  const setup = el('screenSetup');
+  const room = el('screenRoom');
+  const home = el('screenHome');
+
+  if (!state.nickname) {
+    setup.hidden = false;
+    room.hidden = true;
+    home.hidden = true;
+    return;
+  }
+
+  if ((!state.currentRoom && !state.isDemoMode) || state.isSwitchingRoom) {
+    setup.hidden = true;
+    room.hidden = false;
+    home.hidden = true;
+    el('roomUserName').textContent = state.nickname;
+    el('roomBackBtn').hidden = !(state.currentRoom || state.isDemoMode);
+    el('roomBrandBadge').hidden = Boolean(state.currentRoom || state.isDemoMode);
+    el('roomConfigWarning').hidden = isFirebaseConfigured;
+    el('joinSubmitBtn').disabled = !isFirebaseConfigured;
+    el('createSubmitBtn').disabled = !isFirebaseConfigured;
+    return;
+  }
+
+  setup.hidden = true;
+  room.hidden = true;
+  home.hidden = false;
+  renderHomeHeader();
+  renderSetupBanners();
+  renderWebPushUI();
+  renderPresets();
+  renderPreview();
+  renderPingButton();
+  renderHistory();
+}
+
+function renderHomeHeader() {
+  const activeRoom = state.currentRoom || {
+    code: 'DEMO26',
+    name: 'Phòng xem thử',
+    hasPassword: false,
+  };
+
+  el('homeRoomName').textContent = activeRoom.name;
+  el('homeLockIcon').hidden = !activeRoom.hasPassword;
+  el('homeUserName').textContent = state.nickname;
+  if (!el('copyCodeBtn').classList.contains('copied')) {
+    el('copyCodeText').textContent = activeRoom.code;
+  }
+
+  const dot = el('deviceStatusDot');
+  const text = el('deviceCountText');
+  const pill = el('deviceCountPill');
+
+  if (!isFirebaseConfigured) {
+    dot.className = 'status-dot offline';
+    text.textContent = 'Chế độ xem thử';
+    pill.title = 'Dán firebaseConfig.js để kết nối thật';
+  } else {
+    const { totalCount, androidCount, webCount } = state.devices;
+    dot.className = totalCount > 0 ? 'status-dot online' : 'status-dot offline';
+    if (androidCount > 0 && webCount > 0) {
+      text.textContent = `${totalCount} anh em (${androidCount} app · ${webCount} web)`;
+    } else {
+      text.textContent = `Đã kết nối ${totalCount} anh em`;
+    }
+    pill.title = `${androidCount} thiết bị app · ${webCount} thiết bị web`;
+  }
+
+  const soundBtn = el('soundToggleBtn');
+  soundBtn.classList.toggle('muted', !state.soundEnabled);
+  el('soundOnIcon').hidden = !state.soundEnabled;
+  el('soundOffIcon').hidden = state.soundEnabled;
+}
+
+function renderSetupBanners() {
+  el('homeSetupBanner').hidden = isFirebaseConfigured;
+
+  const showIosBanner =
+    isIosDevice() && !isStandaloneMode() && !getIosGuideDismissed();
+  el('iosBanner').hidden = !showIosBanner;
+
+  el('installPwaBtn').hidden = !state.deferredInstallPrompt || isStandaloneMode();
+}
+
+function renderWebPushUI() {
+  const card = el('webPushCard');
+  const title = el('webPushTitle');
+  const desc = el('webPushDesc');
+  const btn = el('webPushBtn');
+  const iosHint = el('webPushIosHint');
+
+  if (!card) return;
+
+  const needsIosInstall = needsIosHomeScreenInstall();
+  const supported = isWebPushSupported();
+  const perm = getNotificationPermission();
+
+  card.classList.remove('enabled', 'warning');
+  btn.classList.remove('enabled', 'warning');
+  iosHint.hidden = true;
+
+  if (needsIosInstall) {
+    card.hidden = false;
+    title.textContent = 'Thông báo nền trên iPhone';
+    desc.textContent = 'Cần mở từ icon ngoài Màn hình chính (iOS 16.4+).';
+    btn.hidden = true;
+    iosHint.hidden = false;
+    return;
+  }
+
+  if (!supported) {
+    card.hidden = true;
+    return;
+  }
+
+  card.hidden = false;
+  btn.hidden = false;
+
+  if (state.isEnablingWebPush) {
+    title.textContent = 'Đang kích hoạt thông báo nền...';
+    desc.textContent = 'Đang đăng ký Service Worker và lấy mã FCM.';
+    btn.textContent = 'Đang bật...';
+    btn.disabled = true;
+    return;
+  }
+
+  if (perm === 'denied') {
+    card.classList.add('warning');
+    btn.classList.add('warning');
+    title.textContent = 'Thông báo nền đang bị chặn';
+    desc.textContent = 'Hãy bật lại quyền thông báo trong cài đặt trình duyệt / iPhone.';
+    btn.textContent = 'Đã chặn';
+    btn.disabled = true;
+    return;
+  }
+
+  if (perm === 'granted' && state.webPushToken) {
+    card.classList.add('enabled');
+    btn.classList.add('enabled');
+    title.textContent = 'Đã bật thông báo nền ✓';
+    desc.textContent = 'Sẵn sàng nhận chuông gọi cả khi tắt tab / khóa màn hình.';
+    btn.textContent = 'Đã bật';
+    btn.disabled = false;
+    return;
+  }
+
+  if (perm === 'granted' && !state.webPushToken) {
+    card.classList.add('warning');
+    title.textContent = 'Cần hoàn tất lấy FCM token';
+    desc.textContent = isVapidConfigured
+      ? 'Bấm nút để đồng bộ lại token thông báo nền lên phòng.'
+      : 'Hãy dán VAPID_KEY vào firebaseConfig.js rồi bấm thử lại.';
+    btn.textContent = 'Lấy mã FCM';
+    btn.disabled = false;
+    return;
+  }
+
+  title.textContent = 'Thông báo nền (tắt tab vẫn nhận)';
+  desc.textContent = 'Nhận chuông gọi khi tắt tab hoặc khóa màn hình.';
+  btn.textContent = 'Bật thông báo nền';
+  btn.disabled = false;
+}
+
+async function handleEnableWebPush() {
+  if (state.isEnablingWebPush) return;
+  unlockAudio();
+
+  state.isEnablingWebPush = true;
+  renderWebPushUI();
+  updateNotifyPermLabel();
+
+  try {
+    const result = await enableWebPushAsync();
+    if (result.status === 'granted' && result.token) {
+      state.webPushToken = result.token;
+      saveStoredWebPushToken(result.token);
+
+      if (isFirebaseConfigured) {
+        await saveWebPushTokenAsync(
+          state.deviceId,
+          result.token,
+          state.nickname,
+          state.currentRoom?.code || null
+        );
+      }
+
+      showFeedback('success', 'Đã bật thông báo nền và lưu token lên Firestore!');
+    } else if (result.status === 'needs-ios-install') {
+      showFeedback('info', result.message);
+    } else if (result.status === 'denied') {
+      showFeedback('warning', result.message);
+    } else {
+      showFeedback('info', result.message);
+    }
+  } catch (err) {
+    console.error('[Squad Ping Web] Lỗi bật thông báo nền FCM:', err);
+    showFeedback(
+      'error',
+      err instanceof Error ? err.message : 'Không bật được thông báo nền.'
+    );
+  } finally {
+    state.isEnablingWebPush = false;
+    renderWebPushUI();
+    updateNotifyPermLabel();
+  }
+}
+
+function renderPresets() {
+  const row = el('presetRow');
+  row.textContent = '';
+
+  GAME_PRESETS.forEach((preset) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const isSelected = preset.id === state.selectedPresetId;
+    btn.className = isSelected ? 'game-chip selected' : 'game-chip';
+    if (isSelected) {
+      btn.style.background = `${preset.accentColor}24`;
+      btn.style.borderColor = `${preset.accentColor}99`;
+      btn.style.color = '#F8FAFC';
+    }
+
+    const icon = createSvgIcon(PRESET_ICONS[preset.icon] || PRESET_ICONS.bolt, 14);
+    if (isSelected) {
+      icon.style.color = preset.accentColor;
+    }
+
+    const label = document.createElement('span');
+    label.textContent = preset.label;
+
+    btn.append(icon, label);
+    btn.addEventListener('click', () => {
+      unlockAudio();
+      state.selectedPresetId = preset.id;
+      state.customMessage = '';
+      el('customMessageInput').value = '';
+      el('customMessageClear').hidden = true;
+      renderPresets();
+      renderPreview();
+    });
+
+    row.appendChild(btn);
+  });
+
+  el('customMessageInput').placeholder = `Lời nhắn riêng (mặc định: ${getActivePreset().defaultMessage})`;
+}
+
+function renderPreview() {
+  const activeRoom = state.currentRoom || { name: 'Phòng xem thử' };
+  const preset = getActivePreset();
+  el('previewTitle').textContent = `📞 [${activeRoom.name}] ${state.nickname} đang gọi!`;
+  el('previewBody').textContent = `${preset.label} - ${getEffectiveMessage()}`;
+}
+
+function renderPingButton() {
+  const wrapper = el('pingWrapper');
+  const btn = el('bigPingBtn');
+  const content = el('pingBtnContent');
+  const track = el('cooldownTrack');
+  const arc = el('cooldownArc');
+  const hint = el('pingHintText');
+
+  const isCoolingDown = state.cooldownLeft > 0;
+  const disabled = isCoolingDown || state.isSending;
+
+  btn.disabled = disabled;
+  btn.classList.toggle('cooldown', isCoolingDown);
+  wrapper.classList.toggle('disabled', disabled);
+
+  content.textContent = '';
+
+  if (state.isSending) {
+    const spinner = document.createElement('span');
+    spinner.className = 'spinner';
+    const label = document.createElement('span');
+    label.className = 'sending-label';
+    label.textContent = 'ĐANG GỌI...';
+    content.append(spinner, label);
+    btn.setAttribute('aria-label', 'Đang gửi cuộc gọi');
+  } else if (isCoolingDown) {
+    const num = document.createElement('span');
+    num.className = 'cooldown-num';
+    num.textContent = String(state.cooldownLeft);
+    const sub = document.createElement('span');
+    sub.className = 'cooldown-sub';
+    sub.textContent = 'CHỜ HỒI CHIÊU';
+    content.append(num, sub);
+    btn.setAttribute('aria-label', `Đang chờ hồi chiêu ${state.cooldownLeft} giây`);
+  } else {
+    const bolt = createSvgIcon(PRESET_ICONS.bolt, 50);
+    bolt.classList.add('ping-bolt');
+    const title = document.createElement('span');
+    title.className = 'ping-title';
+    title.textContent = 'GỌI ANH EM';
+    const sub = document.createElement('span');
+    sub.className = 'ping-sub';
+    sub.textContent = 'CHẠM ĐỂ PING';
+    content.append(bolt, title, sub);
+    btn.setAttribute('aria-label', 'Bấm để gọi anh em vào game');
+  }
+
+  if (isCoolingDown) {
+    const progress = state.cooldownLeft / COOLDOWN_SECONDS;
+    const offset = RING_CIRCUMFERENCE * (1 - progress);
+    track.setAttribute('stroke', 'rgba(0, 229, 255, 0.16)');
+    track.setAttribute('stroke-width', '6');
+    arc.hidden = false;
+    arc.setAttribute('stroke-dasharray', `${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`);
+    arc.setAttribute('stroke-dashoffset', String(offset));
+  } else {
+    track.setAttribute('stroke', 'rgba(255, 46, 81, 0.24)');
+    track.setAttribute('stroke-width', '2');
+    arc.hidden = true;
+  }
+
+  const activeCode = state.currentRoom ? state.currentRoom.code : 'DEMO26';
+  hint.textContent = isCoolingDown
+    ? 'Đợi hết đếm ngược để tránh spam anh em.'
+    : `Phát chuông & popup tới mọi máy đang mở phòng ${activeCode}.`;
+}
+
+function renderHistory() {
+  const body = el('historyBody');
+  const liveDot = el('historyLiveDot');
+  body.textContent = '';
+
+  if (!isFirebaseConfigured) {
+    liveDot.classList.add('off');
+    if (state.pings.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'history-empty';
+      empty.textContent =
+        'Dán cấu hình vào firebaseConfig.js để đồng bộ lịch sử gọi realtime với app Android.';
+      body.appendChild(empty);
+      return;
+    }
+  } else {
+    liveDot.classList.toggle('off', Boolean(state.firestoreError));
+  }
+
+  if (state.firestoreError) {
+    const err = document.createElement('div');
+    err.className = 'history-empty warn';
+    err.textContent = state.firestoreError;
+    body.appendChild(err);
+    return;
+  }
+
+  if (state.isLoadingPings) {
+    const loading = document.createElement('div');
+    loading.className = 'history-empty';
+    loading.textContent = 'Đang tải lịch sử gọi...';
+    body.appendChild(loading);
+    return;
+  }
+
+  if (state.pings.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'history-empty';
+    empty.textContent = 'Chưa có ai gọi kèo trong phòng này. Bấm nút đỏ để mở bát!';
+    body.appendChild(empty);
+    return;
+  }
+
+  const nowMs = Date.now();
+  state.pings.forEach((item) => {
+    const row = document.createElement('div');
+    row.className = 'history-row';
+
+    const color = pickAvatarColor(item.senderName || item.nickname);
+    const initial = (item.senderName || item.nickname || '?').trim().charAt(0).toUpperCase() || '?';
+
+    const avatar = document.createElement('div');
+    avatar.className = 'history-avatar';
+    avatar.style.background = `${color}22`;
+    avatar.style.borderColor = `${color}66`;
+    avatar.style.color = color;
+    avatar.textContent = initial;
+
+    const content = document.createElement('div');
+    content.className = 'history-row-content';
+
+    const top = document.createElement('div');
+    top.className = 'history-row-top';
+
+    const senderWrap = document.createElement('div');
+    senderWrap.className = 'history-sender';
+
+    const senderName = document.createElement('span');
+    senderName.className = 'ellipsis';
+    senderName.textContent = item.senderName || item.nickname || 'Ẩn danh';
+    senderWrap.appendChild(senderName);
+
+    if (item.platform === 'web') {
+      const tag = document.createElement('span');
+      tag.className = 'platform-tag web';
+      tag.textContent = 'WEB';
+      senderWrap.appendChild(tag);
+    }
+
+    const time = document.createElement('span');
+    time.className = 'history-time';
+    time.textContent = formatPingTime(item.createdAtMs, nowMs);
+
+    top.append(senderWrap, time);
+
+    const msg = document.createElement('div');
+    msg.className = 'history-msg';
+    msg.textContent =
+      item.gameName && !item.message.startsWith(item.gameName)
+        ? `${item.gameName} - ${item.message}`
+        : item.message;
+
+    content.append(top, msg);
+    row.append(avatar, content);
+    body.appendChild(row);
+  });
+}
+
+function showFeedback(type, text) {
+  if (state.feedbackTimer) clearTimeout(state.feedbackTimer);
+  const pill = el('feedbackPill');
+  const hint = el('pingHintText');
+  pill.className = `feedback-pill ${type}`;
+  el('feedbackText').textContent = text;
+  pill.hidden = false;
+  hint.hidden = true;
+
+  state.feedbackTimer = setTimeout(() => {
+    pill.hidden = true;
+    hint.hidden = false;
+  }, 4800);
+}
+
+function showLiveBanner(title, text) {
+  if (state.bannerTimer) clearTimeout(state.bannerTimer);
+  el('liveBannerTitle').textContent = title;
+  el('liveBannerText').textContent = text;
+  el('liveBanner').hidden = false;
+
+  state.bannerTimer = setTimeout(() => {
+    el('liveBanner').hidden = true;
+  }, 5500);
+}
+
+function fireShockwave() {
+  const ring = el('shockwaveRing');
+  ring.classList.remove('fire');
+  // Trigger reflow để chạy lại animation
+  void ring.offsetWidth;
+  ring.classList.add('fire');
+}
+
+function showIncomingCall(ping) {
+  const roomName = state.currentRoom ? state.currentRoom.name : 'Phòng xem thử';
+  const roomCode = ping.roomCode || (state.currentRoom ? state.currentRoom.code : 'DEMO26');
+  const caller = ping.senderName || ping.nickname || 'Đồng đội';
+  const initial = caller.trim().charAt(0).toUpperCase() || 'G';
+
+  el('incomingRoomLabel').textContent = `${roomName} • #${roomCode}`;
+  el('incomingAvatar').textContent = initial;
+  el('incomingCallerName').textContent = caller;
+  el('incomingGameName').textContent = ping.gameName || 'Vào game ngay!';
+  el('incomingMessageText').textContent = ping.message || 'Vào quẩy ngay anh em!';
+  el('modalIncomingCall').hidden = false;
+
+  startIncomingRing(state.soundEnabled);
+  showLiveBanner(`📞 ${caller} đang gọi!`, `${ping.gameName} - ${ping.message}`);
+
+  // Bắn thông báo hệ thống nếu người dùng đã cấp quyền Notification và đang chuyển tab
+  if (
+    typeof Notification !== 'undefined' &&
+    Notification.permission === 'granted' &&
+    document.hidden
+  ) {
+    try {
+      const title = `📞 [${roomName}] ${caller} đang gọi!`;
+      const options = {
+        body: `${ping.gameName} - ${ping.message}`,
+        icon: './icons/icon-192.png',
+        badge: './icons/favicon-32.png',
+        tag: `squad-ping-${ping.id || Date.now()}`,
+        renotify: true,
+      };
+      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+        navigator.serviceWorker.ready
+          .then((reg) => reg.showNotification(title, options))
+          .catch(() => {});
+      } else {
+        new Notification(title, options);
+      }
+    } catch {
+      // iOS Safari non-PWA hoặc trình duyệt không cho tạo Notification
+    }
+  }
+}
+
+function closeIncomingCall() {
+  stopIncomingRing();
+  el('modalIncomingCall').hidden = true;
+}
+
+function stopRoomSubscriptions() {
+  if (typeof state.unsubDevices === 'function') {
+    state.unsubDevices();
+    state.unsubDevices = null;
+  }
+  if (typeof state.unsubPings === 'function') {
+    state.unsubPings();
+    state.unsubPings = null;
+  }
+}
+
+async function startRoomSubscriptions() {
+  stopRoomSubscriptions();
+  if (!isFirebaseConfigured || !state.currentRoom) {
+    state.isLoadingPings = false;
+    state.firestoreError = null;
+    renderHistory();
+    renderHomeHeader();
+    return;
+  }
+
+  const targetCode = state.currentRoom.code;
+  state.isLoadingPings = true;
+  state.firestoreError = null;
+  state.hasLoadedInitialPings = false;
+  state.handledPingIds = new Set();
+  renderHistory();
+
+  try {
+    const unsubDevices = await subscribeRoomDevicesAsync(
+      targetCode,
+      (info) => {
+        if (!state.currentRoom || state.currentRoom.code !== targetCode) return;
+        state.devices = info;
+        renderHomeHeader();
+      },
+      (err) => {
+        state.firestoreError = `Không đọc được danh sách thiết bị: ${err.message}`;
+        renderHistory();
+      }
+    );
+
+    const unsubPings = await subscribeRecentRoomPingsAsync(
+      targetCode,
+      (items) => {
+        if (!state.currentRoom || state.currentRoom.code !== targetCode) return;
+
+        if (!state.hasLoadedInitialPings) {
+          // Ghi nhớ lịch sử cũ lúc mới mở phòng để không đổ chuông oan
+          items.forEach((item) => state.handledPingIds.add(item.id));
+          state.hasLoadedInitialPings = true;
+        } else {
+          const nowMs = Date.now();
+          const newIncoming = items.find((item) => {
+            if (state.handledPingIds.has(item.id)) return false;
+            const isRecent = nowMs - item.createdAtMs <= INCOMING_CALL_MAX_AGE_MS;
+            const isOwnDevice =
+              item.senderDeviceId && item.senderDeviceId === state.deviceId;
+            const isOwnJustSent =
+              !item.senderDeviceId &&
+              nowMs <= state.ownPendingPingWindowUntil &&
+              item.senderName === state.nickname;
+            return isRecent && !isOwnDevice && !isOwnJustSent;
+          });
+
+          items.forEach((item) => state.handledPingIds.add(item.id));
+          if (newIncoming) {
+            showIncomingCall(newIncoming);
+          }
+        }
+
+        state.pings = items;
+        state.isLoadingPings = false;
+        state.firestoreError = null;
+        renderHistory();
+      },
+      (err) => {
+        state.isLoadingPings = false;
+        state.firestoreError = `Không tải được lịch sử: ${err.message}`;
+        renderHistory();
+      }
+    );
+
+    // Kiểm tra phòng chưa đổi trong lúc await import SDK
+    if (!state.currentRoom || state.currentRoom.code !== targetCode) {
+      unsubDevices();
+      unsubPings();
+      return;
+    }
+
+    state.unsubDevices = unsubDevices;
+    state.unsubPings = unsubPings;
+  } catch (err) {
+    state.isLoadingPings = false;
+    state.firestoreError =
+      err instanceof Error ? err.message : 'Lỗi kết nối Firebase Firestore.';
+    renderHistory();
+  }
+}
+
+function startCooldownTimer() {
+  if (state.cooldownTimer) {
+    clearInterval(state.cooldownTimer);
+    state.cooldownTimer = null;
+  }
+
+  const tick = () => {
+    const next = calcCooldownLeft(state.lastPingAt);
+    if (next !== state.cooldownLeft) {
+      state.cooldownLeft = next;
+      renderPingButton();
+    }
+    if (next === 0 && state.cooldownTimer) {
+      clearInterval(state.cooldownTimer);
+      state.cooldownTimer = null;
+    }
+  };
+
+  tick();
+  if (state.cooldownLeft > 0) {
+    state.cooldownTimer = setInterval(tick, 250);
+  }
+}
+
+function triggerCooldown() {
+  const now = Date.now();
+  state.lastPingAt = now;
+  saveLastPingAt(now);
+  startCooldownTimer();
+}
+
+async function handlePingClick() {
+  if (state.isSending || state.cooldownLeft > 0) return;
+  unlockAudio();
+  fireShockwave();
+  playSendConfirmBlip(state.soundEnabled);
+
+  const preset = getActivePreset();
+  const message = getEffectiveMessage();
+
+  if (!isFirebaseConfigured || !state.currentRoom) {
+    state.pings = [
+      {
+        id: `demo-${Date.now()}`,
+        roomCode: 'DEMO26',
+        senderName: state.nickname,
+        nickname: state.nickname,
+        gameName: preset.label,
+        message,
+        platform: 'web',
+        senderDeviceId: state.deviceId,
+        createdAtMs: Date.now(),
+      },
+      ...state.pings,
+    ].slice(0, 5);
+    triggerCooldown();
+    renderHistory();
+    showFeedback(
+      'warning',
+      'Đã mô phỏng cuộc gọi! Dán config vào firebaseConfig.js để gọi thật.'
+    );
+    return;
+  }
+
+  state.isSending = true;
+  state.ownPendingPingWindowUntil = Date.now() + 8000;
+  renderPingButton();
+
+  try {
+    // 1. Ghi Firestore ngay lập tức để lưu lịch sử và đổ chuông realtime trên Web
+    const recorded = await recordPingAsync({
+      roomCode: state.currentRoom.code,
+      nickname: state.nickname,
+      gameName: preset.label,
+      message,
+      sentToCount: Math.max(0, state.devices.totalCount - 1),
+      senderDeviceId: state.deviceId,
+    });
+    state.handledPingIds.add(recorded.id);
+    triggerCooldown();
+
+    // 2. Sau khi lưu ping, truy vấn collection `devices` để lấy đồng thời:
+    //    - `expoTokens` (`expoPushToken` hoặc `token`) gửi sang máy Android
+    //    - `webPushTokens` (`webPushToken`) gửi sang các máy Web khác đã tắt tab (nếu đã cấu hình Worker)
+    let expoTokens = [];
+    let webPushTokens = [];
+    let pushRes = { sentCount: 0, failedCount: 0, blockedByCors: false };
+    let webPushRes = { sentCount: 0, failedCount: 0, skipped: true };
+    let pushQueryFailed = false;
+
+    try {
+      const targets = await fetchRoomPushTargetsAsync(
+        state.currentRoom.code,
+        state.deviceId
+      );
+      expoTokens = targets.expoTokens;
+      webPushTokens = targets.webPushTokens;
+
+      if (expoTokens.length > 0) {
+        pushRes = await trySendExpoPushToAndroidAsync({
+          tokens: expoTokens,
+          roomCode: state.currentRoom.code,
+          roomName: state.currentRoom.name,
+          nickname: state.nickname,
+          senderName: state.nickname,
+          gameName: preset.label,
+          message,
+        });
+      }
+    } catch (pushErr) {
+      pushQueryFailed = true;
+      console.error(
+        '[Squad Ping Web] Lỗi khi truy vấn token hoặc gửi push tới máy Android:',
+        pushErr
+      );
+    }
+
+    // 3. Tùy chọn gửi kèm Web Push (FCM) tới các thiết bị Web khác — cô lập try/catch riêng
+    //    để không bao giờ ảnh hưởng luồng gọi Android nếu chưa cấu hình Worker `/web-push`.
+    if (webPushTokens.length > 0) {
+      try {
+        webPushRes = await trySendWebPushToBrowsersAsync({
+          tokens: webPushTokens,
+          roomCode: state.currentRoom.code,
+          roomName: state.currentRoom.name,
+          nickname: state.nickname,
+          senderName: state.nickname,
+          gameName: preset.label,
+          message,
+          pingId: recorded.id,
+        });
+      } catch (webErr) {
+        console.error('[Squad Ping Web] Lỗi khi gửi kèm Web Push:', webErr);
+      }
+    }
+
+    const webSuffix =
+      webPushRes.sentCount > 0 ? ` + ${webPushRes.sentCount} máy web nền` : '';
+
+    if (pushRes.sentCount > 0) {
+      showFeedback(
+        'success',
+        pushRes.failedCount > 0
+          ? `Đã gọi ${pushRes.sentCount} máy Android${webSuffix} (${pushRes.failedCount} máy lỗi)!`
+          : `Đã gọi ${pushRes.sentCount} máy Android${webSuffix} & báo tới anh em web!`
+      );
+    } else if (webPushRes.sentCount > 0) {
+      showFeedback(
+        'success',
+        `Đã gửi thông báo nền tới ${webPushRes.sentCount} máy web khác!`
+      );
+    } else if (pushRes.blockedByCors) {
+      showFeedback(
+        'info',
+        `Đã lưu & báo realtime trên Web! (Trình duyệt chặn CORS khi gọi thẳng Expo Push tới ${expoTokens.length} máy Android — xem Console)`
+      );
+    } else if (pushQueryFailed || pushRes.failedCount > 0) {
+      showFeedback(
+        'info',
+        `Đã lưu lịch sử & báo realtime trên Web! (Chưa gửi được push tới Android — xem Console)`
+      );
+    } else if (state.devices.webCount > 1) {
+      showFeedback(
+        'success',
+        `Đang đổ chuông tới ${state.devices.webCount - 1} anh em web khác!`
+      );
+    } else {
+      showFeedback(
+        'info',
+        `Đã phát ping trong phòng ${state.currentRoom.code}!`
+      );
+    }
+  } catch (err) {
+    showFeedback(
+      'error',
+      err instanceof Error ? `Lỗi gửi cuộc gọi: ${err.message}` : 'Không gửi được ping.'
+    );
+  } finally {
+    state.isSending = false;
+    renderPingButton();
+  }
+}
+
+async function enterRoom(room) {
+  if (state.copyTimer) {
+    clearTimeout(state.copyTimer);
+    state.copyTimer = null;
+  }
+  el('copyCodeBtn').classList.remove('copied');
+
+  state.currentRoom = room;
+  state.isDemoMode = false;
+  state.isSwitchingRoom = false;
+  saveStoredRoom(room);
+  renderScreens();
+
+  if (isFirebaseConfigured) {
+    upsertWebDeviceAsync(
+      state.deviceId,
+      state.nickname,
+      room.code,
+      state.webPushToken
+    ).catch(() => {});
+  }
+  await startRoomSubscriptions();
+}
+
+async function leaveRoom() {
+  if (state.copyTimer) {
+    clearTimeout(state.copyTimer);
+    state.copyTimer = null;
+  }
+  el('copyCodeBtn').classList.remove('copied');
+
+  stopRoomSubscriptions();
+  clearStoredRoom();
+  const prevRoom = state.currentRoom;
+  state.currentRoom = null;
+  state.isDemoMode = false;
+  state.isSwitchingRoom = false;
+  state.pings = [];
+  state.devices = {
+    totalCount: 0,
+    webCount: 0,
+    androidCount: 0,
+    expoTokens: [],
+    webPushTokens: [],
+  };
+  renderScreens();
+
+  if (isFirebaseConfigured && prevRoom) {
+    leaveWebDeviceRoomAsync(state.deviceId).catch(() => {});
+  }
+}
+
+function switchRoomTab(mode) {
+  const isJoin = mode === 'join';
+  el('joinForm').hidden = !isJoin;
+  el('createForm').hidden = isJoin;
+  el('tabJoinBtn').classList.toggle('active-cyan', isJoin);
+  el('tabJoinBtn').classList.toggle('active-red', false);
+  el('tabJoinBtn').setAttribute('aria-selected', String(isJoin));
+  el('tabCreateBtn').classList.toggle('active-red', !isJoin);
+  el('tabCreateBtn').classList.toggle('active-cyan', false);
+  el('tabCreateBtn').setAttribute('aria-selected', String(!isJoin));
+  el('joinError').hidden = true;
+  el('createError').hidden = true;
+}
+
+function updateNotifyPermLabel() {
+  const label = el('sheetNotifyPermText');
+  const btn = el('sheetNotifyPermBtn');
+  if (needsIosHomeScreenInstall()) {
+    label.textContent = 'Thêm ra Màn hình chính iPhone để bật thông báo';
+    btn.disabled = true;
+    return;
+  }
+  if (!isWebPushSupported()) {
+    label.textContent = 'Thông báo nền chưa hỗ trợ ở trình duyệt này';
+    btn.disabled = true;
+    return;
+  }
+  btn.disabled = false;
+  if (Notification.permission === 'granted' && state.webPushToken) {
+    label.textContent = 'Đã bật thông báo nền ✓ (bấm để đồng bộ lại)';
+  } else if (Notification.permission === 'granted') {
+    label.textContent = 'Lấy lại FCM token thông báo nền';
+  } else if (Notification.permission === 'denied') {
+    label.textContent = 'Thông báo nền đang bị chặn trong cài đặt';
+  } else {
+    label.textContent = 'Bật thông báo nền (FCM)';
+  }
+}
+
+function bindEvents() {
+  // Mở khóa Web Audio ngay lần chạm đầu tiên (quan trọng cho iPhone Safari)
+  const unlockOnce = () => {
+    unlockAudio();
+  };
+  document.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
+  document.addEventListener('touchend', unlockOnce, { once: true, passive: true });
+
+  // Setup screen
+  const setupInput = el('setupNicknameInput');
+  const setupCounter = el('setupCounter');
+  const setupClear = el('setupNicknameClear');
+  setupInput.addEventListener('input', () => {
+    setupCounter.textContent = `${setupInput.value.length}/${MAX_NICKNAME_LENGTH}`;
+    setupClear.hidden = setupInput.value.length === 0;
+    el('setupError').textContent = '';
+  });
+  setupClear.addEventListener('click', () => {
+    setupInput.value = '';
+    setupCounter.textContent = `0/${MAX_NICKNAME_LENGTH}`;
+    setupClear.hidden = true;
+    setupInput.focus();
+  });
+
+  el('setupForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    unlockAudio();
+    const clean = setupInput.value.trim();
+    if (clean.length < 2) {
+      el('setupError').textContent = 'Biệt danh cần ít nhất 2 ký tự.';
+      return;
+    }
+    state.nickname = clean;
+    saveStoredNickname(clean);
+    if (isFirebaseConfigured) {
+      upsertWebDeviceAsync(
+        state.deviceId,
+        clean,
+        state.currentRoom?.code || null,
+        state.webPushToken
+      ).catch(() => {});
+    }
+    renderScreens();
+  });
+
+  // Room screen
+  el('roomBackBtn').addEventListener('click', () => {
+    state.isSwitchingRoom = false;
+    renderScreens();
+  });
+  el('tabJoinBtn').addEventListener('click', () => switchRoomTab('join'));
+  el('tabCreateBtn').addEventListener('click', () => switchRoomTab('create'));
+
+  const joinCodeInput = el('joinCodeInput');
+  joinCodeInput.addEventListener('input', () => {
+    const normalized = normalizeRoomCode(joinCodeInput.value);
+    if (joinCodeInput.value !== normalized) joinCodeInput.value = normalized;
+    el('joinError').hidden = true;
+  });
+
+  el('joinPasswordInput').addEventListener('input', () => {
+    el('joinError').hidden = true;
+  });
+  el('createNameInput').addEventListener('input', () => {
+    el('createError').hidden = true;
+  });
+
+  document.querySelectorAll('.toggle-pw-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = el(btn.dataset.target);
+      target.type = target.type === 'password' ? 'text' : 'password';
+    });
+  });
+
+  el('joinForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    unlockAudio();
+    const code = normalizeRoomCode(joinCodeInput.value);
+    const errBox = el('joinError');
+    if (code.length !== ROOM_CODE_LENGTH) {
+      errBox.textContent = `Vui lòng nhập đủ ${ROOM_CODE_LENGTH} ký tự mã phòng.`;
+      errBox.hidden = false;
+      return;
+    }
+
+    const btn = el('joinSubmitBtn');
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = 'Đang kiểm tra...';
+    errBox.hidden = true;
+
+    try {
+      const room = await joinRoomAsync({
+        roomCode: code,
+        password: el('joinPasswordInput').value,
+      });
+      el('joinPasswordInput').value = '';
+      await enterRoom(room);
+    } catch (err) {
+      errBox.textContent = err instanceof Error ? err.message : 'Không thể tham gia phòng.';
+      errBox.hidden = false;
+    } finally {
+      btn.disabled = !isFirebaseConfigured;
+      btn.innerHTML = orig;
+    }
+  });
+
+  el('createForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    unlockAudio();
+    const name = el('createNameInput').value.trim();
+    const errBox = el('createError');
+    if (name.length < 2) {
+      errBox.textContent = 'Tên phòng cần ít nhất 2 ký tự.';
+      errBox.hidden = false;
+      return;
+    }
+
+    const btn = el('createSubmitBtn');
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = 'Đang tạo phòng...';
+    errBox.hidden = true;
+
+    try {
+      const room = await createRoomAsync({
+        name,
+        password: el('createPasswordInput').value,
+        createdBy: state.nickname,
+      });
+      el('createNameInput').value = '';
+      el('createPasswordInput').value = '';
+      await enterRoom(room);
+      showFeedback('success', `Đã tạo phòng! Copy mã ${room.code} gửi cho anh em nhé.`);
+    } catch (err) {
+      errBox.textContent = err instanceof Error ? err.message : 'Không thể tạo phòng mới.';
+      errBox.hidden = false;
+    } finally {
+      btn.disabled = !isFirebaseConfigured;
+      btn.innerHTML = orig;
+    }
+  });
+
+  el('enterDemoBtn').addEventListener('click', () => {
+    unlockAudio();
+    state.isDemoMode = true;
+    state.isSwitchingRoom = false;
+    renderScreens();
+  });
+
+  // Home controls
+  el('copyCodeBtn').addEventListener('click', async () => {
+    const code = state.currentRoom ? state.currentRoom.code : 'DEMO26';
+    const ok = await copyToClipboard(code);
+    const btn = el('copyCodeBtn');
+    const text = el('copyCodeText');
+    if (ok) {
+      btn.classList.add('copied');
+      text.textContent = 'Đã copy!';
+      if (state.copyTimer) clearTimeout(state.copyTimer);
+      state.copyTimer = setTimeout(() => {
+        btn.classList.remove('copied');
+        text.textContent = state.currentRoom ? state.currentRoom.code : 'DEMO26';
+      }, 2000);
+    } else {
+      showFeedback('info', `Mã phòng của bạn: ${code}`);
+    }
+  });
+
+  el('soundToggleBtn').addEventListener('click', () => {
+    unlockAudio();
+    state.soundEnabled = !state.soundEnabled;
+    saveSoundEnabled(state.soundEnabled);
+    renderHomeHeader();
+    showFeedback(
+      'info',
+      state.soundEnabled ? 'Đã bật âm thanh chuông báo.' : 'Đã tắt âm thanh chuông báo.'
+    );
+  });
+
+  const msgInput = el('customMessageInput');
+  const msgClear = el('customMessageClear');
+  msgInput.addEventListener('input', () => {
+    state.customMessage = msgInput.value;
+    msgClear.hidden = msgInput.value.length === 0;
+    renderPreview();
+  });
+  msgClear.addEventListener('click', () => {
+    state.customMessage = '';
+    msgInput.value = '';
+    msgClear.hidden = true;
+    renderPreview();
+    msgInput.focus();
+  });
+
+  el('bigPingBtn').addEventListener('click', handlePingClick);
+  el('webPushBtn').addEventListener('click', handleEnableWebPush);
+
+  el('testAlertBtn').addEventListener('click', () => {
+    unlockAudio();
+    showIncomingCall({
+      id: `test-${Date.now()}`,
+      roomCode: state.currentRoom ? state.currentRoom.code : 'DEMO26',
+      senderName: 'Đồng đội (Test)',
+      gameName: getActivePreset().label,
+      message: getEffectiveMessage(),
+    });
+  });
+
+  el('iosGuideBtn').addEventListener('click', () => {
+    el('modalIosGuide').hidden = false;
+  });
+
+  el('iosBannerDismiss').addEventListener('click', () => {
+    saveIosGuideDismissed();
+    el('iosBanner').hidden = true;
+  });
+
+  el('installPwaBtn').addEventListener('click', async () => {
+    if (!state.deferredInstallPrompt) return;
+    state.deferredInstallPrompt.prompt();
+    await state.deferredInstallPrompt.userChoice.catch(() => {});
+    state.deferredInstallPrompt = null;
+    renderSetupBanners();
+  });
+
+  el('liveBannerClose').addEventListener('click', () => {
+    el('liveBanner').hidden = true;
+  });
+
+  // Edit nickname modal
+  const openEditNickname = () => {
+    el('editNicknameInput').value = state.nickname;
+    el('editNicknameError').textContent = '';
+    el('modalNickname').hidden = false;
+    setTimeout(() => el('editNicknameInput').focus(), 40);
+  };
+  el('homeUserPill').addEventListener('click', openEditNickname);
+  el('roomUserPill').addEventListener('click', openEditNickname);
+
+  el('editNicknameForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const clean = el('editNicknameInput').value.trim();
+    if (clean.length < 2) {
+      el('editNicknameError').textContent = 'Biệt danh cần ít nhất 2 ký tự.';
+      return;
+    }
+    state.nickname = clean;
+    saveStoredNickname(clean);
+    el('modalNickname').hidden = true;
+    renderScreens();
+    if (isFirebaseConfigured) {
+      upsertWebDeviceAsync(
+        state.deviceId,
+        clean,
+        state.currentRoom?.code || null,
+        state.webPushToken
+      ).catch(() => {});
+    }
+  });
+
+  // Room menu sheet
+  el('roomMenuBtn').addEventListener('click', () => {
+    const activeRoom = state.currentRoom || { code: 'DEMO26', name: 'Phòng xem thử' };
+    el('modalRoomMenuTitle').textContent = activeRoom.name;
+    el('modalRoomMenuSub').textContent = `Mã phòng: ${activeRoom.code}`;
+    updateNotifyPermLabel();
+    el('modalRoomMenu').hidden = false;
+  });
+
+  el('sheetSwitchRoomBtn').addEventListener('click', () => {
+    el('modalRoomMenu').hidden = true;
+    state.isSwitchingRoom = true;
+    renderScreens();
+  });
+
+  el('sheetNotifyPermBtn').addEventListener('click', async () => {
+    el('modalRoomMenu').hidden = true;
+    await handleEnableWebPush();
+  });
+
+  el('sheetLeaveRoomBtn').addEventListener('click', () => {
+    el('modalRoomMenu').hidden = true;
+    void leaveRoom();
+  });
+
+  // Generic close modal handlers
+  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      el(btn.dataset.closeModal).hidden = true;
+    });
+  });
+
+  document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.hidden = true;
+    });
+  });
+
+  // Incoming call buttons
+  el('incomingDismissBtn').addEventListener('click', closeIncomingCall);
+  el('incomingJoinBtn').addEventListener('click', closeIncomingCall);
+
+  // Cập nhật cooldown khi quay lại tab
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      startCooldownTimer();
+      renderHistory();
+    }
+  });
+
+  // Lắng nghe sự kiện cài PWA trên Android/Chrome/Edge
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    state.deferredInstallPrompt = event;
+    renderSetupBanners();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    state.deferredInstallPrompt = null;
+    renderSetupBanners();
+  });
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', () => {
+    registerMessagingServiceWorkerAsync().catch((err) => {
+      console.error('[Squad Ping Web] Đăng ký firebase-messaging-sw.js thất bại:', err);
+    });
+  });
+}
+
+async function syncWebPushInBackground() {
+  if (!isFirebaseConfigured) return;
+
+  const refreshedToken = await refreshExistingWebPushTokenAsync();
+  if (refreshedToken) {
+    state.webPushToken = refreshedToken;
+    saveStoredWebPushToken(refreshedToken);
+    renderWebPushUI();
+    saveWebPushTokenAsync(
+      state.deviceId,
+      refreshedToken,
+      state.nickname,
+      state.currentRoom?.code || null
+    ).catch(() => {});
+  }
+
+  subscribeForegroundMessagesAsync((payload) => {
+    const data = (payload && payload.data) || {};
+    const pingId = data.pingId || '';
+    if (pingId && state.handledPingIds.has(pingId)) return;
+    if (pingId) state.handledPingIds.add(pingId);
+
+    const callerName = data.nickname || data.senderName || 'Đồng đội';
+    showLiveBanner(
+      `📞 ${callerName} đang gọi!`,
+      `${data.gameName || 'Vào game ngay!'} - ${data.message || 'Vào quẩy ngay anh em!'}`
+    );
+  }).catch(() => {});
+}
+
+async function bootstrap() {
+  bindEvents();
+  registerServiceWorker();
+  startCooldownTimer();
+  renderScreens();
+
+  state.clockTimer = setInterval(() => {
+    if (!el('screenHome').hidden && state.pings.length > 0) {
+      renderHistory();
+    }
+  }, 30_000);
+
+  if (state.nickname && isFirebaseConfigured) {
+    upsertWebDeviceAsync(
+      state.deviceId,
+      state.nickname,
+      state.currentRoom?.code || null,
+      state.webPushToken
+    ).catch(() => {});
+    void syncWebPushInBackground();
+  }
+
+  if (state.nickname && state.currentRoom) {
+    if (isFirebaseConfigured) {
+      try {
+        const fresh = await getRoomByCodeAsync(state.currentRoom.code);
+        if (fresh) {
+          state.currentRoom = fresh;
+          saveStoredRoom(fresh);
+          renderHomeHeader();
+          renderPreview();
+        } else {
+          // Phòng đã bị xóa trên Firestore
+          clearStoredRoom();
+          state.currentRoom = null;
+          renderScreens();
+          return;
+        }
+      } catch {
+        // Giữ phòng đã lưu nếu tạm mất mạng
+      }
+      await startRoomSubscriptions();
+    }
+  }
+}
+
+void bootstrap();
