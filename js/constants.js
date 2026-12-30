@@ -14,6 +14,9 @@ export const EXPO_PUSH_API_URL = 'https://exp.host/--/api/v2/push/send';
 // Endpoint Cloudflare Worker chuyển tiếp Web Push (FCM) tới các máy Web/iPhone khác đã tắt tab.
 // Ví dụ: 'https://squad-ping-push.<ten-cua-ban>.workers.dev/web-push'
 export const WEB_PUSH_API_URL = 'DAN_URL_CLOUDFLARE_WORKER_WEB_PUSH_VAO_DAY';
+// Endpoint Cloudflare Worker cấp JWT LiveKit cho kênh thoại nhóm (Voice Channel).
+export const LIVEKIT_TOKEN_API_URL =
+  'https://squad-ping-push.huukhanh030907.workers.dev/livekit-token';
 export const NOTIFICATION_CHANNEL_ID = 'squad-call-channel';
 export const NOTIFICATION_SOUND_FILE = 'default';
 export const NOTIFICATION_CATEGORY_ID = 'INCOMING_CALL';

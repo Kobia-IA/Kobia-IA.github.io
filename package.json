@@ -1,0 +1,71 @@
+{
+  "name": "squad-ping-desktop",
+  "productName": "Squad Ping",
+  "version": "1.0.0",
+  "description": "Squad Ping Desktop — Một chạm gọi cả đội vào game, chạy nền dưới khay hệ thống Windows.",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "desktop": "electron .",
+    "build:exe": "electron-builder --win nsis portable",
+    "build:nsis": "electron-builder --win nsis",
+    "build:portable": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.squadping.desktop",
+    "productName": "Squad Ping",
+    "copyright": "Copyright © 2026 Squad Ping",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "styles.css",
+      "manifest.json",
+      "firebaseConfig.js",
+      "sw.js",
+      "firebase-messaging-sw.js",
+      "js/**/*",
+      "icons/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "icons/icon.ico"
+    ],
+    "win": {
+      "icon": "icons/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Squad Ping",
+      "uninstallDisplayName": "Squad Ping",
+      "artifactName": "SquadPing-Setup.exe"
+    },
+    "portable": {
+      "artifactName": "SquadPing.exe"
+    }
+  }
+}

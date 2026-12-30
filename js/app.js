@@ -59,6 +59,13 @@ import {
   normalizeRoomCode,
   pickAvatarColor,
 } from './utils.js';
+import {
+  getVoiceSnapshot,
+  joinVoiceRoom,
+  leaveVoiceRoom,
+  onVoiceStateChange,
+  toggleMute,
+} from './voice.js';
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 110;
 
@@ -163,6 +170,7 @@ function renderScreens() {
   renderHomeHeader();
   renderSetupBanners();
   renderWebPushUI();
+  renderVoiceChannel(getVoiceSnapshot());
   renderPresets();
   renderPreview();
   renderPingButton();
@@ -339,6 +347,109 @@ async function handleEnableWebPush() {
     renderWebPushUI();
     updateNotifyPermLabel();
   }
+}
+
+function renderVoiceChannel(voice) {
+  const card = el('voiceCard');
+  if (!card || !voice) return;
+
+  const dot = el('voiceStatusDot');
+  const countBadge = el('voiceCountBadge');
+  const list = el('voiceParticipantList');
+  const errBox = el('voiceError');
+  const joinBtn = el('voiceJoinBtn');
+  const joinBtnText = el('voiceJoinBtnText');
+  const activeBtns = el('voiceActiveBtns');
+  const muteBtn = el('voiceMuteBtn');
+  const muteText = el('voiceMuteBtnText');
+  const micOnIcon = el('voiceMicOnIcon');
+  const micOffIcon = el('voiceMicOffIcon');
+
+  const isConnected = voice.status === 'connected' || voice.status === 'reconnecting';
+  const isConnecting = voice.status === 'connecting';
+
+  card.classList.toggle('connected', isConnected);
+  dot.className = 'voice-dot';
+  if (isConnected) dot.classList.add('connected');
+  else if (isConnecting || voice.status === 'reconnecting') dot.classList.add('connecting');
+
+  const participantCount = Array.isArray(voice.participants) ? voice.participants.length : 0;
+  countBadge.textContent = isConnected
+    ? `${participantCount} trong kênh`
+    : voice.status === 'connecting'
+      ? 'Đang kết nối...'
+      : '0 người';
+
+  list.textContent = '';
+  if (!isConnected || participantCount === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'voice-empty';
+    empty.textContent = isConnecting
+      ? 'Đang xin quyền Micro & kết nối tới LiveKit...'
+      : 'Bấm "Vào kênh thoại" để nói chuyện trực tiếp với anh em trong phòng.';
+    list.appendChild(empty);
+  } else {
+    voice.participants.forEach((member) => {
+      const row = document.createElement('div');
+      row.className = member.isSpeaking ? 'voice-member speaking' : 'voice-member';
+
+      const color = pickAvatarColor(member.name);
+      const avatar = document.createElement('div');
+      avatar.className = 'voice-avatar';
+      avatar.style.background = `${color}24`;
+      avatar.style.color = color;
+      if (!member.isSpeaking) {
+        avatar.style.borderColor = `${color}66`;
+      }
+      avatar.textContent = (member.name || '?').trim().charAt(0).toUpperCase() || '?';
+
+      const nameWrap = document.createElement('div');
+      nameWrap.className = 'voice-member-name';
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'ellipsis';
+      nameSpan.textContent = member.name || 'Đồng đội';
+      nameWrap.appendChild(nameSpan);
+
+      if (member.isLocal) {
+        const youTag = document.createElement('span');
+        youTag.className = 'voice-you-tag';
+        youTag.textContent = 'Bạn';
+        nameWrap.appendChild(youTag);
+      }
+
+      const micWrap = document.createElement('span');
+      micWrap.className = member.isMuted ? 'voice-mic-state muted' : 'voice-mic-state';
+      micWrap.title = member.isMuted ? 'Mic đang tắt' : 'Mic đang bật';
+      micWrap.appendChild(
+        createSvgIcon(
+          member.isMuted
+            ? '<line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/>'
+            : '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>',
+          14
+        )
+      );
+
+      row.append(avatar, nameWrap, micWrap);
+      list.appendChild(row);
+    });
+  }
+
+  if (voice.error) {
+    errBox.textContent = voice.error;
+    errBox.hidden = false;
+  } else {
+    errBox.hidden = true;
+  }
+
+  joinBtn.hidden = isConnected;
+  joinBtn.disabled = isConnecting;
+  joinBtnText.textContent = isConnecting ? 'Đang kết nối...' : 'Vào kênh thoại';
+
+  activeBtns.hidden = !isConnected;
+  muteBtn.classList.toggle('muted', Boolean(voice.isMuted));
+  muteText.textContent = voice.isMuted ? 'Bật Mic' : 'Tắt Mic';
+  micOnIcon.hidden = Boolean(voice.isMuted);
+  micOffIcon.hidden = !voice.isMuted;
 }
 
 function renderPresets() {
@@ -926,6 +1037,11 @@ async function enterRoom(room) {
   }
   el('copyCodeBtn').classList.remove('copied');
 
+  const voice = getVoiceSnapshot();
+  if (voice.roomCode && voice.roomCode !== room.code) {
+    void leaveVoiceRoom();
+  }
+
   state.currentRoom = room;
   state.isDemoMode = false;
   state.isSwitchingRoom = false;
@@ -950,6 +1066,7 @@ async function leaveRoom() {
   }
   el('copyCodeBtn').classList.remove('copied');
 
+  await leaveVoiceRoom();
   stopRoomSubscriptions();
   clearStoredRoom();
   const prevRoom = state.currentRoom;
@@ -1208,6 +1325,36 @@ function bindEvents() {
   el('bigPingBtn').addEventListener('click', handlePingClick);
   el('webPushBtn').addEventListener('click', handleEnableWebPush);
 
+  el('voiceJoinBtn').addEventListener('click', async () => {
+    unlockAudio();
+    const roomCode = state.currentRoom ? state.currentRoom.code : '';
+    if (!roomCode) {
+      showFeedback('warning', 'Hãy vào một phòng thật trước khi bật kênh thoại.');
+      return;
+    }
+    await joinVoiceRoom({
+      roomCode,
+      nickname: state.nickname,
+      deviceId: state.deviceId,
+    });
+  });
+
+  el('voiceMuteBtn').addEventListener('click', async () => {
+    await toggleMute();
+  });
+
+  el('voiceLeaveBtn').addEventListener('click', async () => {
+    await leaveVoiceRoom();
+  });
+
+  // Tự động rời kênh thoại khi đóng tab hoặc tắt app
+  window.addEventListener('beforeunload', () => {
+    void leaveVoiceRoom();
+  });
+  window.addEventListener('pagehide', () => {
+    void leaveVoiceRoom();
+  });
+
   el('testAlertBtn').addEventListener('click', () => {
     unlockAudio();
     showIncomingCall({
@@ -1374,6 +1521,7 @@ async function syncWebPushInBackground() {
 }
 
 async function bootstrap() {
+  onVoiceStateChange(renderVoiceChannel);
   bindEvents();
   registerServiceWorker();
   startCooldownTimer();
