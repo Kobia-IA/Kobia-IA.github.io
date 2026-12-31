@@ -17,6 +17,10 @@ export const WEB_PUSH_API_URL = 'DAN_URL_CLOUDFLARE_WORKER_WEB_PUSH_VAO_DAY';
 // Endpoint Cloudflare Worker cấp JWT LiveKit cho kênh thoại nhóm (Voice Channel).
 export const LIVEKIT_TOKEN_API_URL =
   'https://squad-ping-push.huukhanh030907.workers.dev/livekit-token';
+// Discord Server Widget API (South Side)
+export const DISCORD_GUILD_ID = '989236089736818758';
+export const DISCORD_WIDGET_URL = `https://discord.com/api/guilds/${DISCORD_GUILD_ID}/widget.json`;
+export const DISCORD_REFRESH_INTERVAL_MS = 15 * 1000;
 export const NOTIFICATION_CHANNEL_ID = 'squad-call-channel';
 export const NOTIFICATION_SOUND_FILE = 'default';
 export const NOTIFICATION_CATEGORY_ID = 'INCOMING_CALL';

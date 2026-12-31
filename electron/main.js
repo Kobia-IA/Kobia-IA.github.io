@@ -465,7 +465,7 @@ function createMainWindow() {
     minHeight: 620,
     show: !startHidden,
     title: 'Squad Ping',
-    backgroundColor: '#080B12',
+    backgroundColor: '#09090B',
     autoHideMenuBar: true,
     icon: getAppIconImage(),
     webPreferences: {
@@ -479,9 +479,9 @@ function createMainWindow() {
 
   mainWindow.setMenuBarVisibility(false);
 
-  // Mở liên kết ngoài bằng trình duyệt mặc định thay vì cửa sổ Electron mới
+  // Mở liên kết ngoài (https:// hoặc discord:// deep link) bằng ứng dụng mặc định của Windows
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) {
+    if (/^(https?:|discord:)/i.test(url)) {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
@@ -490,7 +490,7 @@ function createMainWindow() {
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
     if (!targetUrl.startsWith(APP_ORIGIN) && !targetUrl.startsWith('data:text/html')) {
       event.preventDefault();
-      if (/^https?:\/\//i.test(targetUrl)) {
+      if (/^(https?:|discord:)/i.test(targetUrl)) {
         void shell.openExternal(targetUrl);
       }
     }

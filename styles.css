@@ -1666,6 +1666,233 @@ code {
   color: var(--text-secondary);
 }
 
+/* ==================== DISCORD VOICE WIDGET ==================== */
+.discord-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.discord-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.discord-header-left,
+.discord-header-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.discord-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: #52525b;
+  flex-shrink: 0;
+}
+
+.discord-dot.active {
+  background: var(--text);
+}
+
+.discord-count-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.discord-count-badge.active {
+  color: var(--text);
+}
+
+.discord-refresh-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  background: var(--btn-secondary);
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.discord-refresh-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+}
+
+.discord-refresh-btn.loading svg {
+  animation: spin 0.75s linear infinite;
+}
+
+.discord-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.discord-muted-line {
+  padding: 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.discord-channel {
+  border-bottom: 1px solid var(--border);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: background 0.12s ease;
+}
+
+.discord-channel:hover {
+  background: var(--surface-elevated);
+}
+
+.discord-channel:last-child {
+  border-bottom: none;
+}
+
+.discord-channel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.discord-channel-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.discord-channel-link:hover {
+  color: var(--text);
+}
+
+.discord-channel.occupied .discord-channel-link {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.discord-channel-icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.discord-channel.occupied .discord-channel-icon {
+  color: var(--text);
+}
+
+.discord-channel-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.discord-channel-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-input);
+  flex-shrink: 0;
+}
+
+.discord-channel.occupied .discord-channel-count {
+  color: var(--text);
+  border-color: var(--border-active);
+}
+
+.discord-app-link {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  color: var(--text-muted);
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.discord-app-link:hover {
+  color: var(--text);
+  border-color: var(--border-hover);
+}
+
+.discord-members {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-left: 22px;
+}
+
+.discord-member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.discord-member-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-round);
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background: var(--surface-input);
+  filter: grayscale(1);
+  flex-shrink: 0;
+}
+
+.discord-channel:hover .discord-member-avatar {
+  filter: grayscale(0.35);
+}
+
+.discord-member-fallback {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-round);
+  background: var(--surface-input);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.discord-member-name {
+  font-size: 12px;
+  color: var(--text-secondary);
+  min-width: 0;
+}
+
 /* ==================== HISTORY FEED ==================== */
 .history-card {
   padding: 0;

@@ -8,11 +8,13 @@ import {
 import {
   ACTIVE_CALL_MAX_AGE_MS,
   COOLDOWN_SECONDS,
+  DISCORD_REFRESH_INTERVAL_MS,
   GAME_PRESETS,
   INCOMING_CALL_MAX_AGE_MS,
   MAX_NICKNAME_LENGTH,
   ROOM_CODE_LENGTH,
 } from './constants.js';
+import { fetchDiscordVoiceChannelsAsync } from './discord.js';
 import {
   acceptActiveCallAsync,
   createRoomAsync,
@@ -118,6 +120,10 @@ const state = {
   copyTimer: null,
   deferredInstallPrompt: null,
   isBindingPttKey: false,
+  discordTimer: null,
+  discordLastFetchMs: 0,
+  isFetchingDiscord: false,
+  discordData: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -191,6 +197,7 @@ function renderScreens() {
   renderSetupBanners();
   renderWebPushUI();
   renderVoiceChannel(getVoiceSnapshot());
+  renderDiscordVoice();
   renderPresets();
   renderPreview();
   renderPingButton();
@@ -512,6 +519,177 @@ function renderVoiceChannel(voice) {
   muteText.textContent = voice.isMuted ? 'Bật Mic' : 'Tắt Mic';
   micOnIcon.hidden = Boolean(voice.isMuted);
   micOffIcon.hidden = !voice.isMuted;
+}
+
+function renderDiscordVoice() {
+  const body = el('discordVoiceBody');
+  const dot = el('discordStatusDot');
+  const badge = el('discordTotalBadge');
+  const refreshBtn = el('discordRefreshBtn');
+  if (!body || !dot || !badge) return;
+
+  if (refreshBtn) {
+    refreshBtn.classList.toggle('loading', state.isFetchingDiscord);
+    refreshBtn.disabled = state.isFetchingDiscord;
+  }
+
+  const data = state.discordData;
+  body.textContent = '';
+
+  if (!data) {
+    dot.className = 'discord-dot';
+    badge.className = 'discord-count-badge';
+    badge.textContent = '0';
+    const line = document.createElement('div');
+    line.className = 'discord-muted-line';
+    line.textContent = 'Đang tải kênh thoại Discord...';
+    body.appendChild(line);
+    return;
+  }
+
+  if (!data.ok) {
+    dot.className = 'discord-dot';
+    badge.className = 'discord-count-badge';
+    badge.textContent = '—';
+    const line = document.createElement('div');
+    line.className = 'discord-muted-line';
+    line.textContent = data.error || 'Không tải được dữ liệu Discord.';
+    body.appendChild(line);
+    return;
+  }
+
+  const total = Number(data.totalInVoice) || 0;
+  dot.className = total > 0 ? 'discord-dot active' : 'discord-dot';
+  badge.className = total > 0 ? 'discord-count-badge active' : 'discord-count-badge';
+  badge.textContent = total > 0 ? `${total} online` : '0';
+
+  if (!Array.isArray(data.channels) || data.channels.length === 0) {
+    const line = document.createElement('div');
+    line.className = 'discord-muted-line';
+    line.textContent = 'Chưa có kênh thoại công khai nào.';
+    body.appendChild(line);
+    return;
+  }
+
+  data.channels.forEach((channel) => {
+    const hasMembers = channel.members.length > 0;
+    const item = document.createElement('div');
+    item.className = hasMembers ? 'discord-channel occupied' : 'discord-channel';
+
+    const row = document.createElement('div');
+    row.className = 'discord-channel-row';
+
+    const link = document.createElement('a');
+    link.className = 'discord-channel-link';
+    link.href = channel.webUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.title = `Mở kênh ${channel.name} trên Discord`;
+
+    const icon = createSvgIcon(
+      '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+      14
+    );
+    icon.classList.add('discord-channel-icon');
+
+    const name = document.createElement('span');
+    name.className = 'discord-channel-name ellipsis';
+    name.textContent = channel.name;
+
+    const count = document.createElement('span');
+    count.className = 'discord-channel-count';
+    count.textContent = String(channel.members.length);
+
+    link.append(icon, name, count);
+
+    const appLink = document.createElement('a');
+    appLink.className = 'discord-app-link';
+    appLink.href = channel.deepLinkUrl;
+    appLink.title = 'Mở trực tiếp bằng ứng dụng Discord';
+    appLink.textContent = 'APP';
+
+    row.append(link, appLink);
+    item.appendChild(row);
+
+    if (hasMembers) {
+      const membersWrap = document.createElement('div');
+      membersWrap.className = 'discord-members';
+
+      channel.members.forEach((member) => {
+        const mRow = document.createElement('div');
+        mRow.className = 'discord-member';
+
+        const initial = (member.username || '?').trim().charAt(0).toUpperCase() || '?';
+        const makeFallback = () => {
+          const fb = document.createElement('span');
+          fb.className = 'discord-member-fallback';
+          fb.textContent = initial;
+          return fb;
+        };
+
+        if (member.avatarUrl) {
+          const img = document.createElement('img');
+          img.className = 'discord-member-avatar';
+          img.src = member.avatarUrl;
+          img.alt = member.username;
+          img.width = 20;
+          img.height = 20;
+          img.loading = 'lazy';
+          img.referrerPolicy = 'no-referrer';
+          img.addEventListener('error', () => {
+            img.replaceWith(makeFallback());
+          });
+          mRow.appendChild(img);
+        } else {
+          mRow.appendChild(makeFallback());
+        }
+
+        const mName = document.createElement('span');
+        mName.className = 'discord-member-name ellipsis';
+        mName.textContent = member.username;
+        mRow.appendChild(mName);
+        membersWrap.appendChild(mRow);
+      });
+
+      item.appendChild(membersWrap);
+    }
+
+    body.appendChild(item);
+  });
+}
+
+async function refreshDiscordVoice({ force = false } = {}) {
+  if (state.isFetchingDiscord) return;
+  if (!force && document.hidden) return;
+  if (!force && el('screenHome').hidden) return;
+
+  state.isFetchingDiscord = true;
+  renderDiscordVoice();
+
+  try {
+    const result = await fetchDiscordVoiceChannelsAsync();
+    state.discordData = result;
+    state.discordLastFetchMs = Date.now();
+  } catch {
+    state.discordData = {
+      ok: false,
+      channels: [],
+      error: 'Không kết nối được tới Discord Widget API.',
+    };
+  } finally {
+    state.isFetchingDiscord = false;
+    renderDiscordVoice();
+  }
+}
+
+function startDiscordPolling() {
+  if (state.discordTimer) {
+    clearInterval(state.discordTimer);
+  }
+  void refreshDiscordVoice({ force: true });
+  state.discordTimer = setInterval(() => {
+    void refreshDiscordVoice();
+  }, DISCORD_REFRESH_INTERVAL_MS);
 }
 
 function renderPresets() {
@@ -1550,6 +1728,9 @@ function bindEvents() {
 
   el('bigPingBtn').addEventListener('click', handlePingClick);
   el('webPushBtn').addEventListener('click', handleEnableWebPush);
+  el('discordRefreshBtn').addEventListener('click', () => {
+    void refreshDiscordVoice({ force: true });
+  });
 
   el('voiceJoinBtn').addEventListener('click', async () => {
     unlockAudio();
@@ -1773,11 +1954,17 @@ function bindEvents() {
     void handleAcceptIncomingCall();
   });
 
-  // Cập nhật cooldown khi quay lại tab
+  // Cập nhật cooldown & làm mới Discord widget khi quay lại tab
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       startCooldownTimer();
       renderHistory();
+      if (
+        !el('screenHome').hidden &&
+        Date.now() - state.discordLastFetchMs >= DISCORD_REFRESH_INTERVAL_MS
+      ) {
+        void refreshDiscordVoice({ force: true });
+      }
     }
   });
 
@@ -1869,6 +2056,7 @@ async function bootstrap() {
   registerServiceWorker();
   startCooldownTimer();
   renderScreens();
+  startDiscordPolling();
 
   state.clockTimer = setInterval(() => {
     if (!el('screenHome').hidden && state.pings.length > 0) {
