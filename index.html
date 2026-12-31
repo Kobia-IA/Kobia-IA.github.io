@@ -549,12 +549,32 @@
             <div class="voice-header-left">
               <span id="voiceStatusDot" class="voice-dot"></span>
               <span class="voice-title">🔊 Kênh thoại</span>
+              <span id="voiceFilterBadge" class="voice-filter-badge" hidden>Lọc ồn 100Hz</span>
             </div>
             <span id="voiceCountBadge" class="voice-count-badge">0 người</span>
           </div>
 
           <div class="voice-body">
             <div id="voiceParticipantList" class="voice-list"></div>
+
+            <!-- Bộ lọc & Push-to-Talk -->
+            <div class="voice-ptt-bar">
+              <label class="voice-ptt-toggle">
+                <input type="checkbox" id="voicePttCheckbox" />
+                <span class="voice-ptt-switch" aria-hidden="true"></span>
+                <span>Push-to-Talk</span>
+              </label>
+
+              <button
+                type="button"
+                id="voicePttKeyBtn"
+                class="voice-ptt-key-btn"
+                title="Bấm để đổi phím giữ nói"
+              >
+                Giữ: Space
+              </button>
+            </div>
+
             <div id="voiceError" class="voice-error" hidden></div>
 
             <div id="voiceControls" class="voice-controls">
@@ -565,6 +585,15 @@
                   <line x1="12" y1="19" x2="12" y2="22" />
                 </svg>
                 <span id="voiceJoinBtnText">Vào kênh thoại</span>
+              </button>
+
+              <button
+                type="button"
+                id="voicePttHoldBtn"
+                class="voice-btn voice-btn-ptt"
+                hidden
+              >
+                <span id="voicePttHoldText">Giữ Space để nói</span>
               </button>
 
               <div id="voiceActiveBtns" class="voice-active-grid" hidden>

@@ -1,7 +1,28 @@
 import { LIVEKIT_TOKEN_API_URL } from './constants.js';
+import {
+  getVoicePttEnabled,
+  getVoicePttKey,
+  saveVoicePttEnabled,
+  saveVoicePttKey,
+} from './storage.js';
 import { normalizeRoomCode } from './utils.js';
 
 const LIVEKIT_CDN_URL = 'https://cdn.jsdelivr.net/npm/livekit-client@2/+esm';
+const HIGH_PASS_CUTOFF_HZ = 100;
+
+// Cấu hình lọc ồn micro ưu tiên tách giọng nói (đầy đủ cho Chromium/Chrome/Brave/Edge)
+export const AUDIO_CAPTURE_DEFAULTS = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+  voiceIsolation: true,
+};
+
+const AUDIO_CAPTURE_FALLBACK = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+};
 
 let livekitModPromise = null;
 let activeRoom = null;
@@ -10,6 +31,17 @@ let activeStatus = 'idle'; // 'idle' | 'connecting' | 'connected' | 'reconnectin
 let activeError = null;
 let isLocalMuted = false;
 let activeSpeakerIds = new Set();
+
+// Trạng thái bộ lọc Web Audio (High-pass ~100Hz cắt tiếng ù quạt/gió/rung bàn)
+let micPipeline = null; // { audioContext, sourceNode, highPassFilter, destinationNode, rawTrack, processedTrack, publication }
+let isHighPassActive = false;
+let isVoiceIsolationApplied = false;
+
+// Trạng thái Push-to-Talk (giữ phím để nói)
+let pttEnabled = getVoicePttEnabled();
+let pttKeyCode = getVoicePttKey();
+let isPttHolding = false;
+
 const listeners = new Set();
 const attachedAudioMap = new Map(); // trackSid -> HTMLMediaElement[]
 
@@ -38,12 +70,30 @@ async function ensureLiveKitSdkAsync() {
   return livekitModPromise;
 }
 
+/**
+ * Hiển thị tên phím dễ đọc cho nút Push-to-Talk (vd: Space -> "Space", KeyV -> "V").
+ */
+export function formatPttKeyLabel(code = pttKeyCode) {
+  const c = String(code || 'Space');
+  if (c === 'Space') return 'Space';
+  if (c.startsWith('Key') && c.length === 4) return c.slice(3);
+  if (c.startsWith('Digit') && c.length === 6) return c.slice(5);
+  if (c === 'ShiftLeft') return 'Shift Trái';
+  if (c === 'ShiftRight') return 'Shift Phải';
+  if (c === 'ControlLeft') return 'Ctrl Trái';
+  if (c === 'ControlRight') return 'Ctrl Phải';
+  if (c === 'AltLeft') return 'Alt Trái';
+  if (c === 'AltRight') return 'Alt Phải';
+  if (c === 'Backquote') return '`';
+  if (c === 'CapsLock') return 'CapsLock';
+  return c;
+}
+
 function isParticipantMuted(participant) {
   if (!participant) return true;
   if (participant.isLocal) {
-    return isLocalMuted || !participant.isMicrophoneEnabled;
+    return isLocalMuted;
   }
-  // Kiểm tra publication micro của người khác
   const audioPubs = participant.audioTrackPublications;
   if (audioPubs && typeof audioPubs.values === 'function') {
     let hasAudio = false;
@@ -95,6 +145,12 @@ export function getVoiceSnapshot() {
     roomCode: activeRoomCode,
     isMuted: isLocalMuted,
     error: activeError,
+    highPassActive: isHighPassActive,
+    voiceIsolationApplied: isVoiceIsolationApplied,
+    pttEnabled,
+    pttKeyCode,
+    pttKeyLabel: formatPttKeyLabel(pttKeyCode),
+    isPttHolding,
     participants: buildParticipantsList(),
   };
 }
@@ -160,6 +216,42 @@ function cleanupAllAudioElements() {
   }
 }
 
+function cleanupMicPipeline() {
+  const pipe = micPipeline;
+  micPipeline = null;
+  isHighPassActive = false;
+  isVoiceIsolationApplied = false;
+  if (!pipe) return;
+
+  try {
+    pipe.sourceNode?.disconnect();
+  } catch {
+    // Bỏ qua
+  }
+  try {
+    pipe.highPassFilter?.disconnect();
+  } catch {
+    // Bỏ qua
+  }
+  try {
+    pipe.rawTrack?.stop();
+  } catch {
+    // Bỏ qua
+  }
+  try {
+    pipe.processedTrack?.stop();
+  } catch {
+    // Bỏ qua
+  }
+  try {
+    if (pipe.audioContext && pipe.audioContext.state !== 'closed') {
+      void pipe.audioContext.close().catch(() => {});
+    }
+  } catch {
+    // Bỏ qua
+  }
+}
+
 function formatMicError(err) {
   const name = (err && err.name) || '';
   const msg = (err && err.message) || '';
@@ -173,6 +265,213 @@ function formatMicError(err) {
     return 'Micro đang bị ứng dụng khác sử dụng hoặc không thể mở.';
   }
   return msg || 'Không thể kết nối vào kênh thoại.';
+}
+
+async function acquireRawMicStreamAsync() {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+    throw new Error('Trình duyệt không hỗ trợ thu âm Micro (getUserMedia).');
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { ...AUDIO_CAPTURE_DEFAULTS },
+      video: false,
+    });
+    const track = stream.getAudioTracks()[0];
+    const appliedSettings = track && typeof track.getSettings === 'function' ? track.getSettings() : {};
+    isVoiceIsolationApplied = Boolean(appliedSettings.voiceIsolation);
+    return stream;
+  } catch (err) {
+    // Một số trình duyệt cũ không chấp nhận constraint `voiceIsolation` -> tự thử lại bản tiêu chuẩn
+    const isConstraintError =
+      err && (err.name === 'OverconstrainedError' || err.name === 'TypeError');
+    if (!isConstraintError) {
+      throw err;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { ...AUDIO_CAPTURE_FALLBACK },
+      video: false,
+    });
+    isVoiceIsolationApplied = false;
+    return stream;
+  }
+}
+
+/**
+ * Tạo chuỗi lọc Web Audio API: Mic -> High-pass Filter (~100Hz, Butterworth Q=0.707) -> Track LiveKit
+ * giúp cắt tiếng ù quạt, gió điều hòa và rung bàn mà vẫn giữ giọng nói tự nhiên.
+ */
+async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    // Fallback sang track LiveKit chuẩn nếu thiếu Web Audio API
+    try {
+      await room.localParticipant.setMicrophoneEnabled(!startMuted, AUDIO_CAPTURE_DEFAULTS);
+    } catch (err) {
+      if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError')) {
+        await room.localParticipant.setMicrophoneEnabled(!startMuted, AUDIO_CAPTURE_FALLBACK);
+      } else {
+        throw err;
+      }
+    }
+    isHighPassActive = false;
+    return;
+  }
+
+  let rawStream = null;
+  let audioContext = null;
+  let rawTrack = null;
+  let processedTrack = null;
+
+  try {
+    rawStream = await acquireRawMicStreamAsync();
+    rawTrack = rawStream.getAudioTracks()[0];
+    if (!rawTrack) {
+      throw new Error('Không lấy được luồng âm thanh từ Micro.');
+    }
+
+    audioContext = new AudioContextClass();
+    if (audioContext.state === 'suspended') {
+      await audioContext.resume().catch(() => {});
+    }
+
+    const sourceNode = audioContext.createMediaStreamSource(rawStream);
+    const highPassFilter = audioContext.createBiquadFilter();
+    highPassFilter.type = 'highpass';
+    highPassFilter.frequency.value = HIGH_PASS_CUTOFF_HZ;
+    highPassFilter.Q.value = Math.SQRT1_2; // Butterworth ~0.707, cắt trầm gọn không méo tiếng
+
+    const destinationNode = audioContext.createMediaStreamDestination();
+    sourceNode.connect(highPassFilter);
+    highPassFilter.connect(destinationNode);
+
+    processedTrack = destinationNode.stream.getAudioTracks()[0];
+    if (!processedTrack) {
+      throw new Error('Không tạo được audio track sau bộ lọc.');
+    }
+
+    const publication = await room.localParticipant.publishTrack(processedTrack, {
+      name: 'squad-mic-filtered',
+      source: Track && Track.Source ? Track.Source.Microphone : 'microphone',
+      dtx: true,
+      red: true,
+    });
+
+    micPipeline = {
+      audioContext,
+      sourceNode,
+      highPassFilter,
+      destinationNode,
+      rawTrack,
+      processedTrack,
+      publication,
+    };
+    isHighPassActive = true;
+
+    if (startMuted) {
+      rawTrack.enabled = false;
+      if (publication && typeof publication.mute === 'function') {
+        await publication.mute();
+      }
+    } else {
+      rawTrack.enabled = true;
+    }
+  } catch (filterErr) {
+    // Dọn dẹp tài nguyên lọc lỗi trước khi quyết định throw hoặc fallback
+    try {
+      rawTrack?.stop();
+      processedTrack?.stop();
+      if (audioContext && audioContext.state !== 'closed') {
+        void audioContext.close().catch(() => {});
+      }
+    } catch {
+      // Bỏ qua
+    }
+
+    // Nếu người dùng từ chối micro hoặc không có micro -> báo lỗi ngay
+    const name = (filterErr && filterErr.name) || '';
+    if (
+      name === 'NotAllowedError' ||
+      name === 'PermissionDeniedError' ||
+      name === 'NotFoundError' ||
+      name === 'DevicesNotFoundError' ||
+      name === 'NotReadableError' ||
+      name === 'TrackStartError'
+    ) {
+      throw filterErr;
+    }
+
+    console.warn(
+      '[Squad Ping Voice] Không khởi tạo được bộ lọc High-pass Web Audio, chuyển sang micro chuẩn của LiveKit:',
+      filterErr
+    );
+    try {
+      await room.localParticipant.setMicrophoneEnabled(!startMuted, AUDIO_CAPTURE_DEFAULTS);
+    } catch (err) {
+      if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError')) {
+        await room.localParticipant.setMicrophoneEnabled(!startMuted, AUDIO_CAPTURE_FALLBACK);
+      } else {
+        throw err;
+      }
+    }
+    isHighPassActive = false;
+  }
+}
+
+/**
+ * Bật hoặc tắt truyền micro tức thì (dùng cho cả nút Mute lẫn Push-to-Talk).
+ */
+export async function setMicrophoneMuted(muted) {
+  const nextMuted = Boolean(muted);
+  if (!activeRoom || !activeRoom.localParticipant) {
+    isLocalMuted = nextMuted;
+    emitState();
+    return isLocalMuted;
+  }
+
+  try {
+    if (micPipeline) {
+      const { audioContext, rawTrack, publication } = micPipeline;
+      if (!nextMuted && audioContext && audioContext.state === 'suspended') {
+        await audioContext.resume().catch(() => {});
+      }
+      if (rawTrack) {
+        rawTrack.enabled = !nextMuted;
+      }
+      if (publication) {
+        if (nextMuted && typeof publication.mute === 'function') {
+          await publication.mute();
+        } else if (!nextMuted && typeof publication.unmute === 'function') {
+          await publication.unmute();
+        }
+      }
+    } else {
+      try {
+        await activeRoom.localParticipant.setMicrophoneEnabled(
+          !nextMuted,
+          AUDIO_CAPTURE_DEFAULTS
+        );
+      } catch (err) {
+        if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError')) {
+          await activeRoom.localParticipant.setMicrophoneEnabled(
+            !nextMuted,
+            AUDIO_CAPTURE_FALLBACK
+          );
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    isLocalMuted = nextMuted;
+    activeError = null;
+  } catch (err) {
+    console.error('[Squad Ping Voice] Lỗi bật/tắt micro:', err);
+    activeError = formatMicError(err);
+  }
+
+  emitState();
+  return isLocalMuted;
 }
 
 async function fetchLiveKitTokenAsync({ roomCode, nickname, deviceId }) {
@@ -239,7 +538,6 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
     return true;
   }
 
-  // Ngắt kết nối phòng thoại cũ nếu đang ở phòng khác
   if (activeRoom) {
     await leaveVoiceRoom();
   }
@@ -247,7 +545,8 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
   activeStatus = 'connecting';
   activeRoomCode = cleanCode;
   activeError = null;
-  isLocalMuted = false;
+  isLocalMuted = pttEnabled; // Nếu đang bật Push-to-Talk -> vào kênh sẽ mặc định tắt mic chờ giữ phím
+  isPttHolding = false;
   activeSpeakerIds = new Set();
   emitState();
 
@@ -261,11 +560,7 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
     room = new Room({
       adaptiveStream: true,
       dynacast: true,
-      audioCaptureDefaults: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
+      audioCaptureDefaults: { ...AUDIO_CAPTURE_DEFAULTS },
     });
 
     activeRoom = room;
@@ -277,7 +572,6 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
     room.on(RoomEvent.ParticipantDisconnected, (participant) => {
       if (participant && participant.identity) {
         activeSpeakerIds.delete(participant.identity);
-        // Dọn dẹp mọi thẻ audio còn gắn của người vừa rời
         for (const key of Array.from(attachedAudioMap.keys())) {
           if (key.startsWith(`${participant.identity}:`)) {
             detachAudioTrack(key);
@@ -336,11 +630,13 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
 
     room.on(RoomEvent.Disconnected, () => {
       if (activeRoom !== room) return;
+      cleanupMicPipeline();
       cleanupAllAudioElements();
       activeRoom = null;
       activeRoomCode = '';
       activeStatus = 'idle';
       isLocalMuted = false;
+      isPttHolding = false;
       activeSpeakerIds = new Set();
       emitState();
     });
@@ -352,20 +648,18 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
       await room.startAudio().catch(() => {});
     }
 
-    // Bật micro kèm lọc ồn/khử vọng mặc định
-    await room.localParticipant.setMicrophoneEnabled(true, {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    });
+    // Khởi tạo micro kèm voiceIsolation + bộ lọc High-pass 100Hz cắt ù nền
+    await setupFilteredMicAndPublishAsync(room, Track, pttEnabled);
 
     activeStatus = 'connected';
-    isLocalMuted = false;
+    isLocalMuted = pttEnabled;
+    isPttHolding = false;
     activeError = null;
     emitState();
     return true;
   } catch (err) {
     console.error('[Squad Ping Voice] Lỗi tham gia kênh thoại:', err);
+    cleanupMicPipeline();
     if (room) {
       try {
         await room.disconnect();
@@ -378,6 +672,7 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
     activeRoomCode = '';
     activeStatus = 'idle';
     isLocalMuted = false;
+    isPttHolding = false;
     activeSpeakerIds = new Set();
     activeError = formatMicError(err);
     emitState();
@@ -386,7 +681,7 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
 }
 
 /**
- * Rời kênh thoại và giải phóng toàn bộ track micro / audio.
+ * Rời kênh thoại và giải phóng toàn bộ track micro / audio / AudioContext.
  */
 export async function leaveVoiceRoom() {
   const room = activeRoom;
@@ -394,8 +689,10 @@ export async function leaveVoiceRoom() {
   activeRoomCode = '';
   activeStatus = 'idle';
   isLocalMuted = false;
+  isPttHolding = false;
   activeSpeakerIds = new Set();
   activeError = null;
+  cleanupMicPipeline();
   cleanupAllAudioElements();
 
   if (room) {
@@ -409,26 +706,67 @@ export async function leaveVoiceRoom() {
 }
 
 /**
- * Bật / tắt Micro của bản thân khi đang trong kênh thoại.
+ * Bật / tắt Micro thủ công (trong chế độ PTT sẽ tự động tạm mở/tắt).
  */
 export async function toggleMute() {
   if (!activeRoom || !activeRoom.localParticipant) {
     return isLocalMuted;
   }
-
-  const nextMuted = !isLocalMuted;
-  try {
-    await activeRoom.localParticipant.setMicrophoneEnabled(!nextMuted, {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    });
-    isLocalMuted = nextMuted;
-    activeError = null;
-  } catch (err) {
-    console.error('[Squad Ping Voice] Lỗi bật/tắt micro:', err);
-    activeError = formatMicError(err);
+  if (pttEnabled) {
+    isPttHolding = isLocalMuted;
   }
+  return setMicrophoneMuted(!isLocalMuted);
+}
+
+/**
+ * Bật/tắt chế độ Push-to-Talk (giữ phím tắt để nói).
+ */
+export async function setPushToTalkEnabled(enabled) {
+  const next = Boolean(enabled);
+  pttEnabled = next;
+  isPttHolding = false;
+  saveVoicePttEnabled(next);
+
+  if (activeRoom && activeRoom.localParticipant) {
+    // Bật PTT -> mặc định tắt mic chờ giữ phím; Tắt PTT -> mở lại mic tự do
+    await setMicrophoneMuted(next);
+  } else {
+    emitState();
+  }
+  return pttEnabled;
+}
+
+/**
+ * Đổi phím tắt Push-to-Talk (lưu `KeyboardEvent.code`, vd: 'Space', 'KeyV', 'ShiftLeft').
+ */
+export function setPushToTalkKey(code) {
+  const clean = String(code || '').trim();
+  if (!clean) return pttKeyCode;
+  pttKeyCode = clean;
+  isPttHolding = false;
+  saveVoicePttKey(clean);
   emitState();
-  return isLocalMuted;
+  return pttKeyCode;
+}
+
+/**
+ * Gọi khi bắt đầu nhấn giữ phím hoặc nút Push-to-Talk.
+ */
+export async function startPttTransmit() {
+  if (!pttEnabled || activeStatus !== 'connected' || isPttHolding) return;
+  isPttHolding = true;
+  await setMicrophoneMuted(false);
+}
+
+/**
+ * Gọi khi thả phím hoặc nút Push-to-Talk (hoặc khi chuyển cửa sổ).
+ */
+export async function stopPttTransmit() {
+  if (!pttEnabled || !isPttHolding) return;
+  isPttHolding = false;
+  if (activeRoom && activeRoom.localParticipant) {
+    await setMicrophoneMuted(true);
+  } else {
+    emitState();
+  }
 }

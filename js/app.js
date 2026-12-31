@@ -60,10 +60,15 @@ import {
   pickAvatarColor,
 } from './utils.js';
 import {
+  formatPttKeyLabel,
   getVoiceSnapshot,
   joinVoiceRoom,
   leaveVoiceRoom,
   onVoiceStateChange,
+  setPushToTalkEnabled,
+  setPushToTalkKey,
+  startPttTransmit,
+  stopPttTransmit,
   toggleMute,
 } from './voice.js';
 
@@ -98,6 +103,7 @@ const state = {
   bannerTimer: null,
   copyTimer: null,
   deferredInstallPrompt: null,
+  isBindingPttKey: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -354,8 +360,13 @@ function renderVoiceChannel(voice) {
   if (!card || !voice) return;
 
   const dot = el('voiceStatusDot');
+  const filterBadge = el('voiceFilterBadge');
   const countBadge = el('voiceCountBadge');
   const list = el('voiceParticipantList');
+  const pttCheckbox = el('voicePttCheckbox');
+  const pttKeyBtn = el('voicePttKeyBtn');
+  const pttHoldBtn = el('voicePttHoldBtn');
+  const pttHoldText = el('voicePttHoldText');
   const errBox = el('voiceError');
   const joinBtn = el('voiceJoinBtn');
   const joinBtnText = el('voiceJoinBtnText');
@@ -372,6 +383,28 @@ function renderVoiceChannel(voice) {
   dot.className = 'voice-dot';
   if (isConnected) dot.classList.add('connected');
   else if (isConnecting || voice.status === 'reconnecting') dot.classList.add('connecting');
+
+  if (filterBadge) {
+    if (isConnected && (voice.highPassActive || voice.voiceIsolationApplied)) {
+      const parts = [];
+      if (voice.highPassActive) parts.push('Lọc 100Hz');
+      if (voice.voiceIsolationApplied) parts.push('Tách giọng');
+      filterBadge.textContent = parts.join(' · ');
+      filterBadge.hidden = false;
+    } else {
+      filterBadge.hidden = true;
+    }
+  }
+
+  if (pttCheckbox) {
+    pttCheckbox.checked = Boolean(voice.pttEnabled);
+  }
+  if (pttKeyBtn) {
+    pttKeyBtn.classList.toggle('binding', state.isBindingPttKey);
+    pttKeyBtn.textContent = state.isBindingPttKey
+      ? 'Bấm phím bất kỳ...'
+      : `Giữ: ${voice.pttKeyLabel || formatPttKeyLabel(voice.pttKeyCode)}`;
+  }
 
   const participantCount = Array.isArray(voice.participants) ? voice.participants.length : 0;
   countBadge.textContent = isConnected
@@ -444,6 +477,15 @@ function renderVoiceChannel(voice) {
   joinBtn.hidden = isConnected;
   joinBtn.disabled = isConnecting;
   joinBtnText.textContent = isConnecting ? 'Đang kết nối...' : 'Vào kênh thoại';
+
+  if (pttHoldBtn && pttHoldText) {
+    const showHoldBtn = isConnected && Boolean(voice.pttEnabled);
+    pttHoldBtn.hidden = !showHoldBtn;
+    pttHoldBtn.classList.toggle('holding', Boolean(voice.isPttHolding));
+    pttHoldText.textContent = voice.isPttHolding
+      ? 'Đang nói... (thả để tắt)'
+      : `Giữ ${voice.pttKeyLabel || 'Space'} để nói`;
+  }
 
   activeBtns.hidden = !isConnected;
   muteBtn.classList.toggle('muted', Boolean(voice.isMuted));
@@ -1345,6 +1387,74 @@ function bindEvents() {
 
   el('voiceLeaveBtn').addEventListener('click', async () => {
     await leaveVoiceRoom();
+  });
+
+  // Push-to-Talk: bật/tắt chế độ, đổi phím tắt, nhấn giữ bằng bàn phím hoặc cảm ứng
+  el('voicePttCheckbox').addEventListener('change', async (e) => {
+    state.isBindingPttKey = false;
+    await setPushToTalkEnabled(e.target.checked);
+  });
+
+  el('voicePttKeyBtn').addEventListener('click', () => {
+    state.isBindingPttKey = !state.isBindingPttKey;
+    renderVoiceChannel(getVoiceSnapshot());
+  });
+
+  const pttHoldBtn = el('voicePttHoldBtn');
+  const stopHold = () => {
+    void stopPttTransmit();
+  };
+  pttHoldBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    void startPttTransmit();
+  });
+  pttHoldBtn.addEventListener('pointerup', stopHold);
+  pttHoldBtn.addEventListener('pointercancel', stopHold);
+  pttHoldBtn.addEventListener('pointerleave', stopHold);
+
+  const isTypingTarget = (target) => {
+    if (!target || typeof target !== 'object') return false;
+    const tag = String(target.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable === true;
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (state.isBindingPttKey) {
+      e.preventDefault();
+      state.isBindingPttKey = false;
+      if (e.code && e.code !== 'Escape') {
+        setPushToTalkKey(e.code);
+      } else {
+        renderVoiceChannel(getVoiceSnapshot());
+      }
+      return;
+    }
+
+    const voice = getVoiceSnapshot();
+    if (!voice.pttEnabled || voice.status !== 'connected') return;
+    if (e.repeat || isTypingTarget(e.target)) return;
+    if (e.code === voice.pttKeyCode) {
+      e.preventDefault();
+      void startPttTransmit();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    const voice = getVoiceSnapshot();
+    if (!voice.pttEnabled) return;
+    if (e.code === voice.pttKeyCode) {
+      void stopPttTransmit();
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    void stopPttTransmit();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      void stopPttTransmit();
+    }
   });
 
   // Tự động rời kênh thoại khi đóng tab hoặc tắt app

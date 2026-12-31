@@ -46,6 +46,8 @@ export const STORAGE_KEYS = {
   IOS_GUIDE_DISMISSED: 'squadping_web_ios_guide_dismissed',
   NOTIFY_ENABLED: 'squadping_web_notify_enabled',
   WEB_PUSH_TOKEN: 'squadping_web_push_token',
+  VOICE_PTT_ENABLED: 'squadping_web_voice_ptt_enabled',
+  VOICE_PTT_KEY: 'squadping_web_voice_ptt_key',
 };
 
 export const GAME_PRESETS = [

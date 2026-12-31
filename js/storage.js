@@ -148,3 +148,21 @@ export function saveStoredWebPushToken(token) {
     safeRemove(STORAGE_KEYS.WEB_PUSH_TOKEN);
   }
 }
+
+export function getVoicePttEnabled() {
+  return safeGet(STORAGE_KEYS.VOICE_PTT_ENABLED) === 'true';
+}
+
+export function saveVoicePttEnabled(enabled) {
+  safeSet(STORAGE_KEYS.VOICE_PTT_ENABLED, enabled ? 'true' : 'false');
+}
+
+export function getVoicePttKey() {
+  const raw = safeGet(STORAGE_KEYS.VOICE_PTT_KEY);
+  return raw && raw.trim() ? raw.trim() : 'Space';
+}
+
+export function saveVoicePttKey(keyCode) {
+  const clean = String(keyCode || '').trim() || 'Space';
+  safeSet(STORAGE_KEYS.VOICE_PTT_KEY, clean);
+}
