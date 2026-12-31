@@ -65,6 +65,7 @@ import {
   joinVoiceRoom,
   leaveVoiceRoom,
   onVoiceStateChange,
+  setNoiseGateThresholdDb,
   setPushToTalkEnabled,
   setPushToTalkKey,
   startPttTransmit,
@@ -365,6 +366,8 @@ function renderVoiceChannel(voice) {
   const list = el('voiceParticipantList');
   const pttCheckbox = el('voicePttCheckbox');
   const pttKeyBtn = el('voicePttKeyBtn');
+  const gateSlider = el('voiceGateSlider');
+  const gateValue = el('voiceGateValue');
   const pttHoldBtn = el('voicePttHoldBtn');
   const pttHoldText = el('voicePttHoldText');
   const errBox = el('voiceError');
@@ -385,15 +388,25 @@ function renderVoiceChannel(voice) {
   else if (isConnecting || voice.status === 'reconnecting') dot.classList.add('connecting');
 
   if (filterBadge) {
-    if (isConnected && (voice.highPassActive || voice.voiceIsolationApplied)) {
+    if (isConnected && (voice.dspActive || voice.voiceIsolationApplied)) {
       const parts = [];
-      if (voice.highPassActive) parts.push('Lọc 100Hz');
+      if (voice.dspActive) parts.push('Lọc sâu · Gate');
       if (voice.voiceIsolationApplied) parts.push('Tách giọng');
       filterBadge.textContent = parts.join(' · ');
       filterBadge.hidden = false;
     } else {
       filterBadge.hidden = true;
     }
+  }
+
+  if (gateSlider && gateValue) {
+    const db = Number.isFinite(voice.noiseGateThresholdDb)
+      ? voice.noiseGateThresholdDb
+      : -42;
+    if (document.activeElement !== gateSlider) {
+      gateSlider.value = String(db);
+    }
+    gateValue.textContent = `${db} dB`;
   }
 
   if (pttCheckbox) {
@@ -1398,6 +1411,12 @@ function bindEvents() {
   el('voicePttKeyBtn').addEventListener('click', () => {
     state.isBindingPttKey = !state.isBindingPttKey;
     renderVoiceChannel(getVoiceSnapshot());
+  });
+
+  el('voiceGateSlider').addEventListener('input', (e) => {
+    const db = Number(e.target.value);
+    el('voiceGateValue').textContent = `${db} dB`;
+    setNoiseGateThresholdDb(db);
   });
 
   const pttHoldBtn = el('voicePttHoldBtn');

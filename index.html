@@ -575,6 +575,28 @@
               </button>
             </div>
 
+            <!-- Thanh trượt ngưỡng lọc ồn (Noise Gate) -->
+            <div class="voice-gate-box">
+              <div class="voice-gate-top">
+                <label for="voiceGateSlider">Ngưỡng lọc ồn (Noise Gate)</label>
+                <span id="voiceGateValue" class="voice-gate-value">-42 dB</span>
+              </div>
+              <input
+                type="range"
+                id="voiceGateSlider"
+                class="voice-gate-slider"
+                min="-65"
+                max="-20"
+                step="1"
+                value="-42"
+              />
+              <div class="voice-gate-scale" aria-hidden="true">
+                <span>Nhạy (-65)</span>
+                <span>Cân bằng (-42)</span>
+                <span>Lọc mạnh (-20)</span>
+              </div>
+            </div>
+
             <div id="voiceError" class="voice-error" hidden></div>
 
             <div id="voiceControls" class="voice-controls">

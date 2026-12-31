@@ -48,6 +48,7 @@ export const STORAGE_KEYS = {
   WEB_PUSH_TOKEN: 'squadping_web_push_token',
   VOICE_PTT_ENABLED: 'squadping_web_voice_ptt_enabled',
   VOICE_PTT_KEY: 'squadping_web_voice_ptt_key',
+  VOICE_NOISE_GATE_DB: 'squadping_web_voice_noise_gate_db',
 };
 
 export const GAME_PRESETS = [

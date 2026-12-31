@@ -166,3 +166,19 @@ export function saveVoicePttKey(keyCode) {
   const clean = String(keyCode || '').trim() || 'Space';
   safeSet(STORAGE_KEYS.VOICE_PTT_KEY, clean);
 }
+
+export function getVoiceNoiseGateDb() {
+  const raw = safeGet(STORAGE_KEYS.VOICE_NOISE_GATE_DB);
+  if (raw === null || raw === '') return -42;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return -42;
+  return Math.max(-65, Math.min(-20, Math.round(parsed)));
+}
+
+export function saveVoiceNoiseGateDb(db) {
+  const parsed = Number(db);
+  const clamped = Number.isFinite(parsed)
+    ? Math.max(-65, Math.min(-20, Math.round(parsed)))
+    : -42;
+  safeSet(STORAGE_KEYS.VOICE_NOISE_GATE_DB, String(clamped));
+}

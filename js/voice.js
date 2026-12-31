@@ -1,14 +1,38 @@
 import { LIVEKIT_TOKEN_API_URL } from './constants.js';
 import {
+  getVoiceNoiseGateDb,
   getVoicePttEnabled,
   getVoicePttKey,
+  saveVoiceNoiseGateDb,
   saveVoicePttEnabled,
   saveVoicePttKey,
 } from './storage.js';
 import { normalizeRoomCode } from './utils.js';
 
 const LIVEKIT_CDN_URL = 'https://cdn.jsdelivr.net/npm/livekit-client@2/+esm';
-const HIGH_PASS_CUTOFF_HZ = 100;
+
+// Thông số chuỗi xử lý DSP Web Audio API:
+// Source -> High-pass (100Hz) -> Low-pass (7500Hz) -> Limiter -> Noise Gate -> LiveKit
+export const DSP_CONFIG = {
+  HIGH_PASS_HZ: 100,
+  HIGH_PASS_Q: 0.707,
+  LOW_PASS_HZ: 7500,
+  LOW_PASS_Q: 0.707,
+  LIMITER_THRESHOLD_DB: -12,
+  LIMITER_KNEE_DB: 6,
+  LIMITER_RATIO: 12,
+  LIMITER_ATTACK_SEC: 0.002,
+  LIMITER_RELEASE_SEC: 0.1,
+  GATE_MIN_DB: -65,
+  GATE_MAX_DB: -20,
+  GATE_DEFAULT_DB: -42,
+  GATE_HYSTERESIS_DB: 3,
+  GATE_HOLD_MS: 180,
+  GATE_ATTACK_TC_SEC: 0.006,
+  GATE_RELEASE_TC_SEC: 0.045,
+  GATE_INTERVAL_MS: 20,
+  ANALYSER_FFT_SIZE: 512,
+};
 
 // Cấu hình lọc ồn micro ưu tiên tách giọng nói (đầy đủ cho Chromium/Chrome/Brave/Edge)
 export const AUDIO_CAPTURE_DEFAULTS = {
@@ -32,10 +56,11 @@ let activeError = null;
 let isLocalMuted = false;
 let activeSpeakerIds = new Set();
 
-// Trạng thái bộ lọc Web Audio (High-pass ~100Hz cắt tiếng ù quạt/gió/rung bàn)
-let micPipeline = null; // { audioContext, sourceNode, highPassFilter, destinationNode, rawTrack, processedTrack, publication }
-let isHighPassActive = false;
+// Trạng thái chuỗi lọc Web Audio API
+let micPipeline = null;
+let isDspActive = false;
 let isVoiceIsolationApplied = false;
+let noiseGateThresholdDb = getVoiceNoiseGateDb();
 
 // Trạng thái Push-to-Talk (giữ phím để nói)
 let pttEnabled = getVoicePttEnabled();
@@ -68,6 +93,12 @@ async function ensureLiveKitSdkAsync() {
     });
   }
   return livekitModPromise;
+}
+
+function clampGateDb(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return DSP_CONFIG.GATE_DEFAULT_DB;
+  return Math.max(DSP_CONFIG.GATE_MIN_DB, Math.min(DSP_CONFIG.GATE_MAX_DB, Math.round(num)));
 }
 
 /**
@@ -145,8 +176,10 @@ export function getVoiceSnapshot() {
     roomCode: activeRoomCode,
     isMuted: isLocalMuted,
     error: activeError,
-    highPassActive: isHighPassActive,
+    dspActive: isDspActive,
+    highPassActive: isDspActive,
     voiceIsolationApplied: isVoiceIsolationApplied,
+    noiseGateThresholdDb,
     pttEnabled,
     pttKeyCode,
     pttKeyLabel: formatPttKeyLabel(pttKeyCode),
@@ -219,20 +252,30 @@ function cleanupAllAudioElements() {
 function cleanupMicPipeline() {
   const pipe = micPipeline;
   micPipeline = null;
-  isHighPassActive = false;
+  isDspActive = false;
   isVoiceIsolationApplied = false;
   if (!pipe) return;
 
-  try {
-    pipe.sourceNode?.disconnect();
-  } catch {
-    // Bỏ qua
+  if (pipe.gateTimer) {
+    clearInterval(pipe.gateTimer);
+    pipe.gateTimer = null;
   }
-  try {
-    pipe.highPassFilter?.disconnect();
-  } catch {
-    // Bỏ qua
+
+  for (const node of [
+    pipe.sourceNode,
+    pipe.highPassFilter,
+    pipe.lowPassFilter,
+    pipe.limiterNode,
+    pipe.analyserNode,
+    pipe.gateNode,
+  ]) {
+    try {
+      node?.disconnect();
+    } catch {
+      // Bỏ qua
+    }
   }
+
   try {
     pipe.rawTrack?.stop();
   } catch {
@@ -298,13 +341,17 @@ async function acquireRawMicStreamAsync() {
 }
 
 /**
- * Tạo chuỗi lọc Web Audio API: Mic -> High-pass Filter (~100Hz, Butterworth Q=0.707) -> Track LiveKit
- * giúp cắt tiếng ù quạt, gió điều hòa và rung bàn mà vẫn giữ giọng nói tự nhiên.
+ * Chuỗi xử lý âm thanh Web Audio API đầy đủ:
+ * Source
+ *   -> High-pass Filter (100Hz, Q=0.707)  : cắt tiếng ù quạt/gió/rung bàn
+ *   -> Low-pass Filter (7500Hz, Q=0.707)  : cắt tiếng xì/rẹt tần số cao do lỏng cổng mic
+ *   -> DynamicsCompressorNode (Limiter)   : chặn đỉnh xung điện đột ngột (threshold=-12, knee=6, ratio=12, attack=0.002, release=0.1)
+ *   -> Noise Gate (AnalyserNode + Gain)   : đóng gain mượt về 0 khi dưới ngưỡng dB (mặc định -42dB), giữ hold ~180ms chống cụt đuôi chữ
+ *   -> MediaStreamDestination             : publish lên LiveKit
  */
 async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) {
-    // Fallback sang track LiveKit chuẩn nếu thiếu Web Audio API
     try {
       await room.localParticipant.setMicrophoneEnabled(!startMuted, AUDIO_CAPTURE_DEFAULTS);
     } catch (err) {
@@ -314,7 +361,7 @@ async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
         throw err;
       }
     }
-    isHighPassActive = false;
+    isDspActive = false;
     return;
   }
 
@@ -322,6 +369,7 @@ async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
   let audioContext = null;
   let rawTrack = null;
   let processedTrack = null;
+  let gateTimer = null;
 
   try {
     rawStream = await acquireRawMicStreamAsync();
@@ -335,15 +383,96 @@ async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
       await audioContext.resume().catch(() => {});
     }
 
+    // 1. Source
     const sourceNode = audioContext.createMediaStreamSource(rawStream);
+
+    // 2. High-pass Filter (100Hz, Q=0.707)
     const highPassFilter = audioContext.createBiquadFilter();
     highPassFilter.type = 'highpass';
-    highPassFilter.frequency.value = HIGH_PASS_CUTOFF_HZ;
-    highPassFilter.Q.value = Math.SQRT1_2; // Butterworth ~0.707, cắt trầm gọn không méo tiếng
+    highPassFilter.frequency.value = DSP_CONFIG.HIGH_PASS_HZ;
+    highPassFilter.Q.value = DSP_CONFIG.HIGH_PASS_Q;
 
+    // 3. Low-pass Filter (7500Hz, Q=0.707)
+    const lowPassFilter = audioContext.createBiquadFilter();
+    lowPassFilter.type = 'lowpass';
+    lowPassFilter.frequency.value = DSP_CONFIG.LOW_PASS_HZ;
+    lowPassFilter.Q.value = DSP_CONFIG.LOW_PASS_Q;
+
+    // 4. DynamicsCompressorNode (Limiter chặn đỉnh xung điện đột ngột)
+    const limiterNode = audioContext.createDynamicsCompressor();
+    limiterNode.threshold.value = DSP_CONFIG.LIMITER_THRESHOLD_DB;
+    limiterNode.knee.value = DSP_CONFIG.LIMITER_KNEE_DB;
+    limiterNode.ratio.value = DSP_CONFIG.LIMITER_RATIO;
+    limiterNode.attack.value = DSP_CONFIG.LIMITER_ATTACK_SEC;
+    limiterNode.release.value = DSP_CONFIG.LIMITER_RELEASE_SEC;
+
+    // 5. Noise Gate (sidechain AnalyserNode trước gateNode để luôn nghe lại khi người dùng bắt đầu nói)
+    const analyserNode = audioContext.createAnalyser();
+    analyserNode.fftSize = DSP_CONFIG.ANALYSER_FFT_SIZE;
+    analyserNode.smoothingTimeConstant = 0.0;
+
+    const gateNode = audioContext.createGain();
+    gateNode.gain.value = 0.0;
+
+    // 6. Destination -> LiveKit
     const destinationNode = audioContext.createMediaStreamDestination();
+
+    // Nối đúng thứ tự: Source -> High-pass -> Low-pass -> Limiter -> Noise Gate -> Destination
     sourceNode.connect(highPassFilter);
-    highPassFilter.connect(destinationNode);
+    highPassFilter.connect(lowPassFilter);
+    lowPassFilter.connect(limiterNode);
+    limiterNode.connect(analyserNode);
+    limiterNode.connect(gateNode);
+    gateNode.connect(destinationNode);
+
+    const timeData = new Float32Array(analyserNode.fftSize);
+    let gateIsOpen = false;
+    let lastSpeechAtMs = 0;
+
+    // Chạy bằng setInterval (~20ms) để không bị dừng khi thu nhỏ xuống khay hệ thống hoặc chơi game fullscreen
+    gateTimer = setInterval(() => {
+      if (!audioContext || audioContext.state !== 'running') return;
+
+      const nowCtx = audioContext.currentTime;
+      if (!rawTrack.enabled) {
+        if (gateIsOpen) {
+          gateIsOpen = false;
+          gateNode.gain.cancelScheduledValues(nowCtx);
+          gateNode.gain.setTargetAtTime(0.0, nowCtx, 0.015);
+        }
+        return;
+      }
+
+      analyserNode.getFloatTimeDomainData(timeData);
+      let sumSq = 0;
+      for (let i = 0; i < timeData.length; i += 1) {
+        const sample = timeData[i];
+        sumSq += sample * sample;
+      }
+      const rms = Math.sqrt(sumSq / timeData.length);
+      const db = rms > 1e-6 ? 20 * Math.log10(rms) : -100;
+
+      const openThresholdDb = noiseGateThresholdDb;
+      const closeThresholdDb = noiseGateThresholdDb - DSP_CONFIG.GATE_HYSTERESIS_DB;
+      const nowMs = Date.now();
+
+      if (db >= openThresholdDb) {
+        lastSpeechAtMs = nowMs;
+        if (!gateIsOpen) {
+          gateIsOpen = true;
+          gateNode.gain.cancelScheduledValues(nowCtx);
+          gateNode.gain.setTargetAtTime(1.0, nowCtx, DSP_CONFIG.GATE_ATTACK_TC_SEC);
+        }
+      } else if (gateIsOpen) {
+        if (db >= closeThresholdDb) {
+          lastSpeechAtMs = nowMs;
+        } else if (nowMs - lastSpeechAtMs >= DSP_CONFIG.GATE_HOLD_MS) {
+          gateIsOpen = false;
+          gateNode.gain.cancelScheduledValues(nowCtx);
+          gateNode.gain.setTargetAtTime(0.0, nowCtx, DSP_CONFIG.GATE_RELEASE_TC_SEC);
+        }
+      }
+    }, DSP_CONFIG.GATE_INTERVAL_MS);
 
     processedTrack = destinationNode.stream.getAudioTracks()[0];
     if (!processedTrack) {
@@ -361,15 +490,21 @@ async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
       audioContext,
       sourceNode,
       highPassFilter,
+      lowPassFilter,
+      limiterNode,
+      analyserNode,
+      gateNode,
       destinationNode,
       rawTrack,
       processedTrack,
       publication,
+      gateTimer,
     };
-    isHighPassActive = true;
+    isDspActive = true;
 
     if (startMuted) {
       rawTrack.enabled = false;
+      gateNode.gain.setValueAtTime(0.0, audioContext.currentTime);
       if (publication && typeof publication.mute === 'function') {
         await publication.mute();
       }
@@ -377,7 +512,7 @@ async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
       rawTrack.enabled = true;
     }
   } catch (filterErr) {
-    // Dọn dẹp tài nguyên lọc lỗi trước khi quyết định throw hoặc fallback
+    if (gateTimer) clearInterval(gateTimer);
     try {
       rawTrack?.stop();
       processedTrack?.stop();
@@ -388,7 +523,6 @@ async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
       // Bỏ qua
     }
 
-    // Nếu người dùng từ chối micro hoặc không có micro -> báo lỗi ngay
     const name = (filterErr && filterErr.name) || '';
     if (
       name === 'NotAllowedError' ||
@@ -402,7 +536,7 @@ async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
     }
 
     console.warn(
-      '[Squad Ping Voice] Không khởi tạo được bộ lọc High-pass Web Audio, chuyển sang micro chuẩn của LiveKit:',
+      '[Squad Ping Voice] Không khởi tạo được chuỗi lọc DSP Web Audio, chuyển sang micro chuẩn của LiveKit:',
       filterErr
     );
     try {
@@ -414,8 +548,18 @@ async function setupFilteredMicAndPublishAsync(room, Track, startMuted) {
         throw err;
       }
     }
-    isHighPassActive = false;
+    isDspActive = false;
   }
+}
+
+/**
+ * Cập nhật ngưỡng Noise Gate (dB) trực tiếp ngay cả khi đang nói chuyện.
+ */
+export function setNoiseGateThresholdDb(db) {
+  noiseGateThresholdDb = clampGateDb(db);
+  saveVoiceNoiseGateDb(noiseGateThresholdDb);
+  emitState();
+  return noiseGateThresholdDb;
 }
 
 /**
@@ -431,12 +575,17 @@ export async function setMicrophoneMuted(muted) {
 
   try {
     if (micPipeline) {
-      const { audioContext, rawTrack, publication } = micPipeline;
+      const { audioContext, rawTrack, gateNode, publication } = micPipeline;
       if (!nextMuted && audioContext && audioContext.state === 'suspended') {
         await audioContext.resume().catch(() => {});
       }
       if (rawTrack) {
         rawTrack.enabled = !nextMuted;
+      }
+      if (nextMuted && gateNode && audioContext && audioContext.state === 'running') {
+        const nowCtx = audioContext.currentTime;
+        gateNode.gain.cancelScheduledValues(nowCtx);
+        gateNode.gain.setTargetAtTime(0.0, nowCtx, 0.015);
       }
       if (publication) {
         if (nextMuted && typeof publication.mute === 'function') {
@@ -545,7 +694,7 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
   activeStatus = 'connecting';
   activeRoomCode = cleanCode;
   activeError = null;
-  isLocalMuted = pttEnabled; // Nếu đang bật Push-to-Talk -> vào kênh sẽ mặc định tắt mic chờ giữ phím
+  isLocalMuted = pttEnabled;
   isPttHolding = false;
   activeSpeakerIds = new Set();
   emitState();
@@ -648,7 +797,7 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
       await room.startAudio().catch(() => {});
     }
 
-    // Khởi tạo micro kèm voiceIsolation + bộ lọc High-pass 100Hz cắt ù nền
+    // Khởi tạo chuỗi DSP đầy đủ: High-pass 100Hz -> Low-pass 7500Hz -> Limiter -> Noise Gate
     await setupFilteredMicAndPublishAsync(room, Track, pttEnabled);
 
     activeStatus = 'connected';
@@ -681,7 +830,7 @@ export async function joinVoiceRoom({ roomCode, nickname, deviceId }) {
 }
 
 /**
- * Rời kênh thoại và giải phóng toàn bộ track micro / audio / AudioContext.
+ * Rời kênh thoại và giải phóng toàn bộ track micro / audio / AudioContext / timer.
  */
 export async function leaveVoiceRoom() {
   const room = activeRoom;
@@ -728,7 +877,6 @@ export async function setPushToTalkEnabled(enabled) {
   saveVoicePttEnabled(next);
 
   if (activeRoom && activeRoom.localParticipant) {
-    // Bật PTT -> mặc định tắt mic chờ giữ phím; Tắt PTT -> mở lại mic tự do
     await setMicrophoneMuted(next);
   } else {
     emitState();
