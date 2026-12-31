@@ -436,7 +436,7 @@ function renderVoiceChannel(voice) {
   countBadge.textContent = isConnected
     ? `${participantCount} trong kênh`
     : voice.status === 'connecting'
-      ? 'Đang kết nối...'
+      ? 'Đang nối...'
       : '0 người';
 
   list.textContent = '';
@@ -445,21 +445,15 @@ function renderVoiceChannel(voice) {
     empty.className = 'voice-empty';
     empty.textContent = isConnecting
       ? 'Đang xin quyền Micro & kết nối tới LiveKit...'
-      : 'Bấm "Vào kênh thoại" để nói chuyện trực tiếp với anh em trong phòng.';
+      : 'Chưa tham gia kênh thoại.';
     list.appendChild(empty);
   } else {
     voice.participants.forEach((member) => {
       const row = document.createElement('div');
       row.className = member.isSpeaking ? 'voice-member speaking' : 'voice-member';
 
-      const color = pickAvatarColor(member.name);
       const avatar = document.createElement('div');
       avatar.className = 'voice-avatar';
-      avatar.style.background = `${color}24`;
-      avatar.style.color = color;
-      if (!member.isSpeaking) {
-        avatar.style.borderColor = `${color}66`;
-      }
       avatar.textContent = (member.name || '?').trim().charAt(0).toUpperCase() || '?';
 
       const nameWrap = document.createElement('div');
@@ -529,16 +523,8 @@ function renderPresets() {
     btn.type = 'button';
     const isSelected = preset.id === state.selectedPresetId;
     btn.className = isSelected ? 'game-chip selected' : 'game-chip';
-    if (isSelected) {
-      btn.style.background = `${preset.accentColor}24`;
-      btn.style.borderColor = `${preset.accentColor}99`;
-      btn.style.color = '#F8FAFC';
-    }
 
-    const icon = createSvgIcon(PRESET_ICONS[preset.icon] || PRESET_ICONS.bolt, 14);
-    if (isSelected) {
-      icon.style.color = preset.accentColor;
-    }
+    const icon = createSvgIcon(PRESET_ICONS[preset.icon] || PRESET_ICONS.bolt, 13);
 
     const label = document.createElement('span');
     label.textContent = preset.label;
@@ -571,8 +557,8 @@ function renderPingButton() {
   const wrapper = el('pingWrapper');
   const btn = el('bigPingBtn');
   const content = el('pingBtnContent');
-  const track = el('cooldownTrack');
-  const arc = el('cooldownArc');
+  const barTrack = el('cooldownBarTrack');
+  const barFill = el('cooldownBarFill');
   const hint = el('pingHintText');
 
   const isCoolingDown = state.cooldownLeft > 0;
@@ -595,43 +581,40 @@ function renderPingButton() {
   } else if (isCoolingDown) {
     const num = document.createElement('span');
     num.className = 'cooldown-num';
-    num.textContent = String(state.cooldownLeft);
+    num.textContent = `${state.cooldownLeft}s`;
     const sub = document.createElement('span');
     sub.className = 'cooldown-sub';
     sub.textContent = 'CHỜ HỒI CHIÊU';
     content.append(num, sub);
     btn.setAttribute('aria-label', `Đang chờ hồi chiêu ${state.cooldownLeft} giây`);
   } else {
-    const bolt = createSvgIcon(PRESET_ICONS.bolt, 50);
+    const bolt = createSvgIcon(PRESET_ICONS.bolt, 17);
     bolt.classList.add('ping-bolt');
     const title = document.createElement('span');
     title.className = 'ping-title';
     title.textContent = 'GỌI ANH EM';
     const sub = document.createElement('span');
     sub.className = 'ping-sub';
-    sub.textContent = 'CHẠM ĐỂ PING';
+    sub.textContent = 'PING';
     content.append(bolt, title, sub);
     btn.setAttribute('aria-label', 'Bấm để gọi anh em vào game');
   }
 
-  if (isCoolingDown) {
-    const progress = state.cooldownLeft / COOLDOWN_SECONDS;
-    const offset = RING_CIRCUMFERENCE * (1 - progress);
-    track.setAttribute('stroke', 'rgba(0, 229, 255, 0.16)');
-    track.setAttribute('stroke-width', '6');
-    arc.hidden = false;
-    arc.setAttribute('stroke-dasharray', `${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`);
-    arc.setAttribute('stroke-dashoffset', String(offset));
-  } else {
-    track.setAttribute('stroke', 'rgba(255, 46, 81, 0.24)');
-    track.setAttribute('stroke-width', '2');
-    arc.hidden = true;
+  if (barTrack && barFill) {
+    if (isCoolingDown) {
+      const pct = Math.max(0, Math.min(100, (state.cooldownLeft / COOLDOWN_SECONDS) * 100));
+      barTrack.hidden = false;
+      barFill.style.width = `${pct}%`;
+    } else {
+      barTrack.hidden = true;
+      barFill.style.width = '0%';
+    }
   }
 
   const activeCode = state.currentRoom ? state.currentRoom.code : 'DEMO26';
   hint.textContent = isCoolingDown
-    ? 'Đợi hết đếm ngược để tránh spam anh em.'
-    : `Phát chuông & popup tới mọi máy đang mở phòng ${activeCode}.`;
+    ? 'Đợi hết đếm ngược để tránh gửi lặp.'
+    : `Phát chuông & thông báo tới phòng ${activeCode}.`;
 }
 
 function renderHistory() {
@@ -672,7 +655,7 @@ function renderHistory() {
   if (state.pings.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'history-empty';
-    empty.textContent = 'Chưa có ai gọi kèo trong phòng này. Bấm nút đỏ để mở bát!';
+    empty.textContent = 'Chưa có lượt gọi nào trong phòng này.';
     body.appendChild(empty);
     return;
   }
@@ -682,14 +665,10 @@ function renderHistory() {
     const row = document.createElement('div');
     row.className = 'history-row';
 
-    const color = pickAvatarColor(item.senderName || item.nickname);
     const initial = (item.senderName || item.nickname || '?').trim().charAt(0).toUpperCase() || '?';
 
     const avatar = document.createElement('div');
     avatar.className = 'history-avatar';
-    avatar.style.background = `${color}22`;
-    avatar.style.borderColor = `${color}66`;
-    avatar.style.color = color;
     avatar.textContent = initial;
 
     const content = document.createElement('div');
@@ -706,12 +685,10 @@ function renderHistory() {
     senderName.textContent = item.senderName || item.nickname || 'Ẩn danh';
     senderWrap.appendChild(senderName);
 
-    if (item.platform === 'web') {
-      const tag = document.createElement('span');
-      tag.className = 'platform-tag web';
-      tag.textContent = 'WEB';
-      senderWrap.appendChild(tag);
-    }
+    const tag = document.createElement('span');
+    tag.className = 'platform-tag';
+    tag.textContent = item.platform === 'web' ? 'WEB' : 'APP';
+    senderWrap.appendChild(tag);
 
     const time = document.createElement('span');
     time.className = 'history-time';
