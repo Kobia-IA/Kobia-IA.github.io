@@ -1,6 +1,6 @@
 {
   "name": "squad-ping-desktop",
-  "productName": "Squad Ping",
+  "productName": "SouthSide",
   "version": "1.0.0",
   "description": "Squad Ping Desktop — Một chạm gọi cả đội vào game, chạy nền dưới khay hệ thống Windows.",
   "main": "electron/main.js",
@@ -17,8 +17,8 @@
   },
   "build": {
     "appId": "com.squadping.desktop",
-    "productName": "Squad Ping",
-    "copyright": "Copyright © 2026 Squad Ping",
+    "productName": "SouthSide",
+    "copyright": "Copyright © 2026 SouthSide",
     "directories": {
       "output": "dist"
     },
@@ -60,12 +60,12 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Squad Ping",
-      "uninstallDisplayName": "Squad Ping",
-      "artifactName": "SquadPing-Setup.exe"
+      "shortcutName": "SouthSide",
+      "uninstallDisplayName": "SouthSide",
+      "artifactName": "SouthSide-K.exe"
     },
     "portable": {
-      "artifactName": "SquadPing.exe"
+      "artifactName": "SouthSide-Portable.exe"
     }
   }
 }

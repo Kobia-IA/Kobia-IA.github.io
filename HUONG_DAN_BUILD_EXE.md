@@ -45,12 +45,12 @@ npm run build:exe
 *(Hoặc chỉ xuất 1 loại: `npm run build:nsis` cho bộ cài, `npm run build:portable` cho bản chạy ngay.)*
 
 Sau khi build xong, vào thư mục **`dist/`** sẽ thấy 2 file thành phẩm:
-- **`dist/SquadPing-Setup.exe`** — Bộ cài Windows (NSIS), cho phép chọn thư mục cài và tự tạo shortcut **Squad Ping** ngoài Desktop + Start Menu.
-- **`dist/SquadPing.exe`** — Bản portable, bấm chạy ngay không cần cài đặt.
+- **`dist/SouthSide-K.exe`** — Bộ cài Windows (NSIS), cho phép chọn thư mục cài và tự tạo shortcut **SouthSide** ngoài Desktop + Start Menu.
+- **`dist/SouthSide-Portable.exe`** — Bản portable, bấm chạy ngay không cần cài đặt.
 
 ---
 
 ## Lưu ý cho bản GitHub Pages
 - Toàn bộ file web gốc (`index.html`, `styles.css`, `js/`, `firebaseConfig.js`, `manifest.json`, `icons/`, `sw.js`, `firebase-messaging-sw.js`) được giữ nguyên hoàn toàn.
 - File `.gitignore` đã loại trừ `node_modules/` và `dist/` nên bạn vẫn `git push` lên GitHub Pages bình thường.
-- Icon Windows đã được tạo sẵn từ `icons/icon-512.png` thành file đa kích thước [`icons/icon.ico`](./icons/icon.ico) (16px → 256px).
+- Icon Windows đã được tạo từ `icon.png` ở thư mục gốc thành file đa kích thước [`icons/icon.ico`](./icons/icon.ico) (16px → 256px).
