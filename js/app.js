@@ -581,10 +581,8 @@ function renderDiscordVoice() {
 
     const link = document.createElement('a');
     link.className = 'discord-channel-link';
-    link.href = channel.webUrl;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.title = `Mở kênh ${channel.name} trên Discord`;
+    link.href = channel.deepLinkUrl;
+    link.title = `Mở kênh ${channel.name} trong ứng dụng Discord`;
 
     const icon = createSvgIcon(
       '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
@@ -602,13 +600,15 @@ function renderDiscordVoice() {
 
     link.append(icon, name, count);
 
-    const appLink = document.createElement('a');
-    appLink.className = 'discord-app-link';
-    appLink.href = channel.deepLinkUrl;
-    appLink.title = 'Mở trực tiếp bằng ứng dụng Discord';
-    appLink.textContent = 'APP';
+    const webLink = document.createElement('a');
+    webLink.className = 'discord-web-link';
+    webLink.href = channel.webUrl;
+    webLink.target = '_blank';
+    webLink.rel = 'noopener noreferrer';
+    webLink.title = `Mở kênh ${channel.name} trên Discord Web`;
+    webLink.textContent = 'Mở web';
 
-    row.append(link, appLink);
+    row.append(link, webLink);
     item.appendChild(row);
 
     if (hasMembers) {
