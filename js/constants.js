@@ -35,6 +35,8 @@ export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 // Chỉ tự phát chuông popup cho ping mới phát sinh trong vòng 2 phút gần nhất
 export const INCOMING_CALL_MAX_AGE_MS = 120 * 1000;
+// Chỉ xử lý tự động vào kênh thoại cho `activeCall` mới phát sinh trong vòng 60 giây gần nhất
+export const ACTIVE_CALL_MAX_AGE_MS = 60 * 1000;
 
 export const STORAGE_KEYS = {
   NICKNAME: 'squadping_web_nickname',

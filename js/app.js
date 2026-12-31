@@ -6,6 +6,7 @@ import {
   unlockAudio,
 } from './audio.js';
 import {
+  ACTIVE_CALL_MAX_AGE_MS,
   COOLDOWN_SECONDS,
   GAME_PRESETS,
   INCOMING_CALL_MAX_AGE_MS,
@@ -13,14 +14,18 @@ import {
   ROOM_CODE_LENGTH,
 } from './constants.js';
 import {
+  acceptActiveCallAsync,
   createRoomAsync,
+  endActiveCallAsync,
   fetchRoomPushTargetsAsync,
   getRoomByCodeAsync,
   joinRoomAsync,
   leaveWebDeviceRoomAsync,
   recordPingAsync,
   saveWebPushTokenAsync,
+  startActiveCallAsync,
   subscribeRecentRoomPingsAsync,
+  subscribeRoomActiveCallAsync,
   subscribeRoomDevicesAsync,
   trySendExpoPushToAndroidAsync,
   trySendWebPushToBrowsersAsync,
@@ -98,6 +103,14 @@ const state = {
   ownPendingPingWindowUntil: 0,
   unsubDevices: null,
   unsubPings: null,
+  unsubActiveCall: null,
+  activeCall: null,
+  incomingCallMeta: null,
+  currentOutgoingCallId: null,
+  handledCallIds: new Set(),
+  lastActiveCallStatusById: new Map(),
+  activeCallExpireTimer: null,
+  pendingAcceptCallFromNotification: false,
   cooldownTimer: null,
   clockTimer: null,
   feedbackTimer: null,
@@ -754,6 +767,7 @@ function fireShockwave() {
 }
 
 function showIncomingCall(ping) {
+  state.incomingCallMeta = ping || null;
   const roomName = state.currentRoom ? state.currentRoom.name : 'Phòng xem thử';
   const roomCode = ping.roomCode || (state.currentRoom ? state.currentRoom.code : 'DEMO26');
   const caller = ping.senderName || ping.nickname || 'Đồng đội';
@@ -783,6 +797,11 @@ function showIncomingCall(ping) {
         badge: './icons/favicon-32.png',
         tag: `squad-ping-${ping.id || Date.now()}`,
         renotify: true,
+        data: {
+          url: './',
+          roomCode,
+          callId: ping.callId || state.activeCall?.callId || '',
+        },
       };
       if (navigator.serviceWorker && navigator.serviceWorker.ready) {
         navigator.serviceWorker.ready
@@ -802,7 +821,63 @@ function closeIncomingCall() {
   el('modalIncomingCall').hidden = true;
 }
 
+function isActiveCallFresh(activeCall) {
+  if (!activeCall || !activeCall.callId) return false;
+  if (activeCall.status === 'ended') return false;
+  return Date.now() - activeCall.createdAtMs <= ACTIVE_CALL_MAX_AGE_MS;
+}
+
+function clearActiveCallExpireTimer() {
+  if (state.activeCallExpireTimer) {
+    clearTimeout(state.activeCallExpireTimer);
+    state.activeCallExpireTimer = null;
+  }
+}
+
+async function handleAcceptIncomingCall(callIdOverride = '') {
+  closeIncomingCall();
+  unlockAudio();
+
+  if (!isFirebaseConfigured || !state.currentRoom) {
+    return;
+  }
+
+  const roomCode = state.currentRoom.code;
+  const metaCallId = state.incomingCallMeta?.callId || '';
+  const activeCallId = isActiveCallFresh(state.activeCall) ? state.activeCall.callId : '';
+  const callId = String(callIdOverride || activeCallId || metaCallId || Date.now().toString());
+  state.incomingCallMeta = null;
+
+  if (state.handledCallIds.has(callId)) {
+    return;
+  }
+  state.handledCallIds.add(callId);
+
+  try {
+    await acceptActiveCallAsync(roomCode, {
+      acceptedBy: state.deviceId,
+      acceptedByName: state.nickname,
+      expectedCallId: callId,
+    });
+  } catch (err) {
+    console.error('[Squad Ping Web] Không cập nhật được activeCall = accepted:', err);
+  }
+
+  const voice = getVoiceSnapshot();
+  if (voice.status === 'connected' && voice.roomCode === roomCode) {
+    return;
+  }
+
+  showFeedback('success', 'Đã đồng ý lời gọi! Đang vào kênh thoại...');
+  await joinVoiceRoom({
+    roomCode,
+    nickname: state.nickname,
+    deviceId: state.deviceId,
+  });
+}
+
 function stopRoomSubscriptions() {
+  clearActiveCallExpireTimer();
   if (typeof state.unsubDevices === 'function') {
     state.unsubDevices();
     state.unsubDevices = null;
@@ -810,6 +885,10 @@ function stopRoomSubscriptions() {
   if (typeof state.unsubPings === 'function') {
     state.unsubPings();
     state.unsubPings = null;
+  }
+  if (typeof state.unsubActiveCall === 'function') {
+    state.unsubActiveCall();
+    state.unsubActiveCall = null;
   }
 }
 
@@ -885,15 +964,84 @@ async function startRoomSubscriptions() {
       }
     );
 
+    const unsubActiveCall = await subscribeRoomActiveCallAsync(
+      targetCode,
+      (activeCall) => {
+        if (!state.currentRoom || state.currentRoom.code !== targetCode) return;
+
+        state.activeCall = activeCall;
+        if (!activeCall || !activeCall.callId) return;
+
+        const prevStatus = state.lastActiveCallStatusById.get(activeCall.callId) || null;
+        state.lastActiveCallStatusById.set(activeCall.callId, activeCall.status);
+
+        // Chỉ xử lý các activeCall mới phát sinh trong vòng 60 giây gần nhất (chống ép vào kênh khi tải lại trang)
+        if (!isActiveCallFresh(activeCall)) {
+          state.pendingAcceptCallFromNotification = false;
+          return;
+        }
+
+        // Trường hợp mở web trực tiếp từ thông báo để đồng ý cuộc gọi
+        if (
+          state.pendingAcceptCallFromNotification &&
+          activeCall.callerId !== state.deviceId &&
+          !state.handledCallIds.has(activeCall.callId) &&
+          (activeCall.status === 'ringing' || activeCall.status === 'accepted')
+        ) {
+          state.pendingAcceptCallFromNotification = false;
+          void handleAcceptIncomingCall(activeCall.callId);
+          return;
+        }
+
+        // Máy NGƯỜI GỌI: khi activeCall chuyển từ 'ringing' -> 'accepted' và callerId === deviceId của mình
+        const isMyOutgoingCall = activeCall.callerId === state.deviceId;
+        const justAccepted =
+          activeCall.status === 'accepted' &&
+          (prevStatus === 'ringing' || state.currentOutgoingCallId === activeCall.callId);
+
+        if (
+          isMyOutgoingCall &&
+          justAccepted &&
+          activeCall.acceptedBy !== state.deviceId &&
+          !state.handledCallIds.has(activeCall.callId)
+        ) {
+          state.handledCallIds.add(activeCall.callId);
+          if (state.currentOutgoingCallId === activeCall.callId) {
+            state.currentOutgoingCallId = null;
+          }
+          clearActiveCallExpireTimer();
+
+          const accepterName = activeCall.acceptedByName || 'Đồng đội';
+          const toastText = `${accepterName} đã đồng ý! Đang vào kênh thoại...`;
+          showLiveBanner('📞 Đã có người bắt máy!', toastText);
+          showFeedback('success', toastText);
+
+          const voice = getVoiceSnapshot();
+          if (!(voice.status === 'connected' && voice.roomCode === targetCode)) {
+            void joinVoiceRoom({
+              roomCode: targetCode,
+              nickname: state.nickname,
+              deviceId: state.deviceId,
+            });
+          }
+        }
+      },
+      (err) => {
+        console.error('[Squad Ping Web] Lỗi lắng nghe activeCall:', err);
+      }
+    );
+
     // Kiểm tra phòng chưa đổi trong lúc await import SDK
     if (!state.currentRoom || state.currentRoom.code !== targetCode) {
       unsubDevices();
       unsubPings();
+      unsubActiveCall();
       return;
     }
 
     state.unsubDevices = unsubDevices;
     state.unsubPings = unsubPings;
+    state.unsubActiveCall = unsubActiveCall;
   } catch (err) {
     state.isLoadingPings = false;
     state.firestoreError =
@@ -971,7 +1119,40 @@ async function handlePingClick() {
   renderPingButton();
 
   try {
-    // 1. Ghi Firestore ngay lập tức để lưu lịch sử và đổ chuông realtime trên Web
+    // 1. Tạo callId mới và ghi activeCall (status: 'ringing') lên rooms/{roomCode}
+    const callId = Date.now().toString();
+    state.currentOutgoingCallId = callId;
+    state.lastActiveCallStatusById.set(callId, 'ringing');
+    clearActiveCallExpireTimer();
+
+    try {
+      const createdCall = await startActiveCallAsync(state.currentRoom.code, {
+        callId,
+        callerId: state.deviceId,
+        callerName: state.nickname,
+      });
+      if (createdCall) {
+        state.activeCall = createdCall;
+      }
+      // Tự đánh dấu ended nếu sau 60 giây không ai bắt máy
+      const callingRoomCode = state.currentRoom.code;
+      state.activeCallExpireTimer = setTimeout(() => {
+        if (
+          state.activeCall &&
+          state.activeCall.callId === callId &&
+          state.activeCall.status === 'ringing'
+        ) {
+          void endActiveCallAsync(callingRoomCode, callId);
+          if (state.currentOutgoingCallId === callId) {
+            state.currentOutgoingCallId = null;
+          }
+        }
+      }, ACTIVE_CALL_MAX_AGE_MS);
+    } catch (callErr) {
+      console.error('[Squad Ping Web] Không ghi được activeCall lên Firestore:', callErr);
+    }
+
+    // 2. Ghi Firestore `pings` ngay lập tức để lưu lịch sử và đổ chuông realtime trên Web
     const recorded = await recordPingAsync({
       roomCode: state.currentRoom.code,
       nickname: state.nickname,
@@ -979,11 +1160,12 @@ async function handlePingClick() {
       message,
       sentToCount: Math.max(0, state.devices.totalCount - 1),
       senderDeviceId: state.deviceId,
+      callId,
     });
     state.handledPingIds.add(recorded.id);
     triggerCooldown();
 
-    // 2. Sau khi lưu ping, truy vấn collection `devices` để lấy đồng thời:
+    // 3. Sau khi lưu ping, truy vấn collection `devices` để lấy đồng thời:
     //    - `expoTokens` (`expoPushToken` hoặc `token`) gửi sang máy Android
     //    - `webPushTokens` (`webPushToken`) gửi sang các máy Web khác đã tắt tab (nếu đã cấu hình Worker)
     let expoTokens = [];
@@ -1009,6 +1191,7 @@ async function handlePingClick() {
           senderName: state.nickname,
           gameName: preset.label,
           message,
+          callId,
         });
       }
     } catch (pushErr) {
@@ -1019,7 +1202,7 @@ async function handlePingClick() {
       );
     }
 
-    // 3. Tùy chọn gửi kèm Web Push (FCM) tới các thiết bị Web khác — cô lập try/catch riêng
+    // 4. Tùy chọn gửi kèm Web Push (FCM) tới các thiết bị Web khác — cô lập try/catch riêng
     //    để không bao giờ ảnh hưởng luồng gọi Android nếu chưa cấu hình Worker `/web-push`.
     if (webPushTokens.length > 0) {
       try {
@@ -1032,6 +1215,7 @@ async function handlePingClick() {
           gameName: preset.label,
           message,
           pingId: recorded.id,
+          callId,
         });
       } catch (webErr) {
         console.error('[Squad Ping Web] Lỗi khi gửi kèm Web Push:', webErr);
@@ -1098,6 +1282,10 @@ async function enterRoom(room) {
   }
 
   state.currentRoom = room;
+  state.activeCall = null;
+  state.currentOutgoingCallId = null;
+  state.incomingCallMeta = null;
+  state.lastActiveCallStatusById = new Map();
   state.isDemoMode = false;
   state.isSwitchingRoom = false;
   saveStoredRoom(room);
@@ -1121,10 +1309,16 @@ async function leaveRoom() {
   }
   el('copyCodeBtn').classList.remove('copied');
 
+  const prevRoom = state.currentRoom;
+  if (prevRoom && state.activeCall?.callId && state.activeCall.status === 'ringing' && state.activeCall.callerId === state.deviceId) {
+    void endActiveCallAsync(prevRoom.code, state.activeCall.callId);
+  }
+  state.activeCall = null;
+  state.currentOutgoingCallId = null;
+  state.incomingCallMeta = null;
   await leaveVoiceRoom();
   stopRoomSubscriptions();
   clearStoredRoom();
-  const prevRoom = state.currentRoom;
   state.currentRoom = null;
   state.isDemoMode = false;
   state.isSwitchingRoom = false;
@@ -1399,7 +1593,18 @@ function bindEvents() {
   });
 
   el('voiceLeaveBtn').addEventListener('click', async () => {
+    const currentCall = state.activeCall;
+    const roomCode = state.currentRoom ? state.currentRoom.code : '';
     await leaveVoiceRoom();
+    if (
+      roomCode &&
+      currentCall &&
+      currentCall.callId &&
+      currentCall.status !== 'ended' &&
+      (currentCall.callerId === state.deviceId || currentCall.acceptedBy === state.deviceId)
+    ) {
+      void endActiveCallAsync(roomCode, currentCall.callId);
+    }
   });
 
   // Push-to-Talk: bật/tắt chế độ, đổi phím tắt, nhấn giữ bằng bàn phím hoặc cảm ứng
@@ -1587,7 +1792,9 @@ function bindEvents() {
 
   // Incoming call buttons
   el('incomingDismissBtn').addEventListener('click', closeIncomingCall);
-  el('incomingJoinBtn').addEventListener('click', closeIncomingCall);
+  el('incomingJoinBtn').addEventListener('click', () => {
+    void handleAcceptIncomingCall();
+  });
 
   // Cập nhật cooldown khi quay lại tab
   document.addEventListener('visibilitychange', () => {
@@ -1649,8 +1856,38 @@ async function syncWebPushInBackground() {
   }).catch(() => {});
 }
 
+function handleNotificationLaunchParams() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('acceptCall') === '1') {
+      state.pendingAcceptCallFromNotification = true;
+      const callId = params.get('callId') || '';
+      if (callId && isFirebaseConfigured && state.currentRoom) {
+        // Sẽ được kiểm tra độ mới <= 60s trong onSnapshot activeCall trước khi auto-join
+        state.pendingAcceptCallFromNotification = true;
+      }
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  } catch {
+    // Bỏ qua nếu URL không hợp lệ
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      const msg = event && event.data;
+      if (!msg || msg.type !== 'ACCEPT_INCOMING_CALL') return;
+      if (state.activeCall && isActiveCallFresh(state.activeCall)) {
+        void handleAcceptIncomingCall(msg.callId || state.activeCall.callId);
+      } else {
+        state.pendingAcceptCallFromNotification = true;
+      }
+    });
+  }
+}
+
 async function bootstrap() {
   onVoiceStateChange(renderVoiceChannel);
+  handleNotificationLaunchParams();
   bindEvents();
   registerServiceWorker();
   startCooldownTimer();

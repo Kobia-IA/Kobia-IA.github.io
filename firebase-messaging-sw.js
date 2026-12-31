@@ -1,6 +1,6 @@
 /* Squad Ping Web — Firebase Cloud Messaging + PWA Service Worker (chạy nền) */
 const FIREBASE_SDK_VERSION = '13.5.1';
-const CACHE_NAME = 'squad-ping-web-v6';
+const CACHE_NAME = 'squad-ping-web-v7';
 
 const APP_SHELL = [
   './',
@@ -85,6 +85,7 @@ if (messagingInstance) {
       data: {
         url: './',
         roomCode: data.roomCode || '',
+        callId: data.callId || '',
         sentAt: data.sentAt || Date.now(),
       },
     };
@@ -95,8 +96,13 @@ if (messagingInstance) {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl =
-    (event.notification.data && event.notification.data.url) || './';
+  const noteData = (event.notification && event.notification.data) || {};
+  const callId = noteData.callId ? String(noteData.callId) : '';
+  const roomCode = noteData.roomCode ? String(noteData.roomCode) : '';
+  const params = new URLSearchParams({ acceptCall: '1' });
+  if (callId) params.set('callId', callId);
+  if (roomCode) params.set('roomCode', roomCode);
+  const targetUrl = `./?${params.toString()}`;
   const absoluteTarget = new URL(targetUrl, self.registration.scope).href;
 
   event.waitUntil(
@@ -105,6 +111,11 @@ self.addEventListener('notificationclick', (event) => {
       .then((clientList) => {
         for (const client of clientList) {
           if (client.url.startsWith(self.registration.scope) && 'focus' in client) {
+            client.postMessage({
+              type: 'ACCEPT_INCOMING_CALL',
+              callId,
+              roomCode,
+            });
             return client.focus();
           }
         }

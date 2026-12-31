@@ -376,6 +376,151 @@ export async function subscribeRoomDevicesAsync(roomCode, onUpdate, onError) {
   );
 }
 
+function mapActiveCall(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const callId = typeof raw.callId === 'string' ? raw.callId.trim() : String(raw.callId || '').trim();
+  if (!callId) return null;
+  const fallbackMs = /^\d{10,}$/.test(callId) ? Number(callId) : 0;
+  return {
+    callId,
+    callerId: typeof raw.callerId === 'string' ? raw.callerId.trim() : '',
+    callerName: typeof raw.callerName === 'string' ? raw.callerName.trim() : 'Đồng đội',
+    status:
+      raw.status === 'ringing' || raw.status === 'accepted' || raw.status === 'ended'
+        ? raw.status
+        : 'ended',
+    createdAtMs: extractCreatedAtMs(raw.createdAt, fallbackMs),
+    acceptedBy: typeof raw.acceptedBy === 'string' ? raw.acceptedBy.trim() : null,
+    acceptedByName: typeof raw.acceptedByName === 'string' ? raw.acceptedByName.trim() : '',
+  };
+}
+
+/**
+ * Ghi trạng thái cuộc gọi mới `activeCall` lên document `rooms/{roomCode}` (merge, không mất field phòng).
+ */
+export async function startActiveCallAsync(roomCode, { callId, callerId, callerName }) {
+  if (!isFirebaseConfigured || !roomCode) return null;
+  const { db, fs } = await ensureFirestoreAsync();
+  const normalized = normalizeRoomCode(roomCode);
+  const cleanCallId = String(callId || Date.now().toString());
+  const nowMs = Date.now();
+  const activeCall = {
+    callId: cleanCallId,
+    callerId: String(callerId || '').trim(),
+    callerName: String(callerName || '').trim() || 'Đồng đội',
+    status: 'ringing',
+    createdAt: nowMs,
+    acceptedBy: null,
+    acceptedByName: '',
+  };
+
+  await fs.setDoc(
+    fs.doc(db, FIRESTORE_COLLECTIONS.ROOMS, normalized),
+    { activeCall },
+    { merge: true }
+  );
+
+  return {
+    ...activeCall,
+    createdAtMs: nowMs,
+  };
+}
+
+/**
+ * Cập nhật `activeCall.status = 'accepted'` và `acceptedBy = deviceId` khi người nhận đồng ý.
+ */
+export async function acceptActiveCallAsync(
+  roomCode,
+  { acceptedBy, acceptedByName = '', expectedCallId = '' }
+) {
+  if (!isFirebaseConfigured || !roomCode) return null;
+  const { db, fs } = await ensureFirestoreAsync();
+  const normalized = normalizeRoomCode(roomCode);
+  const roomRef = fs.doc(db, FIRESTORE_COLLECTIONS.ROOMS, normalized);
+
+  const snap = await fs.getDoc(roomRef);
+  const existing = snap.exists() ? mapActiveCall(snap.data().activeCall) : null;
+  const cleanAccepter = String(acceptedBy || '').trim();
+  const cleanAccepterName = String(acceptedByName || '').trim() || 'Đồng đội';
+
+  if (existing && (!expectedCallId || existing.callId === expectedCallId)) {
+    await fs.updateDoc(roomRef, {
+      'activeCall.status': 'accepted',
+      'activeCall.acceptedBy': cleanAccepter,
+      'activeCall.acceptedByName': cleanAccepterName,
+    });
+    return {
+      ...existing,
+      status: 'accepted',
+      acceptedBy: cleanAccepter,
+      acceptedByName: cleanAccepterName,
+    };
+  }
+
+  // Fallback nếu người gọi dùng bản app cũ chưa ghi field `activeCall`
+  const fallbackCallId = String(expectedCallId || Date.now().toString());
+  const nowMs = Date.now();
+  const activeCall = {
+    callId: fallbackCallId,
+    callerId: existing?.callerId || '',
+    callerName: existing?.callerName || '',
+    status: 'accepted',
+    createdAt: nowMs,
+    acceptedBy: cleanAccepter,
+    acceptedByName: cleanAccepterName,
+  };
+  await fs.setDoc(roomRef, { activeCall }, { merge: true });
+  return { ...activeCall, createdAtMs: nowMs };
+}
+
+/**
+ * Đánh dấu `activeCall.status = 'ended'` (chỉ cập nhật nếu khớp `expectedCallId` khi truyền vào).
+ */
+export async function endActiveCallAsync(roomCode, expectedCallId = '') {
+  if (!isFirebaseConfigured || !roomCode) return;
+  const { db, fs } = await ensureFirestoreAsync();
+  const normalized = normalizeRoomCode(roomCode);
+  const roomRef = fs.doc(db, FIRESTORE_COLLECTIONS.ROOMS, normalized);
+
+  try {
+    if (expectedCallId) {
+      const snap = await fs.getDoc(roomRef);
+      if (!snap.exists()) return;
+      const existing = mapActiveCall(snap.data().activeCall);
+      if (!existing || existing.callId !== expectedCallId || existing.status === 'ended') {
+        return;
+      }
+    }
+    await fs.updateDoc(roomRef, { 'activeCall.status': 'ended' });
+  } catch {
+    // Phòng chưa có activeCall hoặc đã xóa — bỏ qua an toàn
+  }
+}
+
+/**
+ * Lắng nghe realtime field `activeCall` trên document `rooms/{roomCode}`.
+ */
+export async function subscribeRoomActiveCallAsync(roomCode, onActiveCall, onError) {
+  const { db, fs } = await ensureFirestoreAsync();
+  const normalized = normalizeRoomCode(roomCode);
+  const roomRef = fs.doc(db, FIRESTORE_COLLECTIONS.ROOMS, normalized);
+
+  return fs.onSnapshot(
+    roomRef,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onActiveCall(null);
+        return;
+      }
+      const data = snapshot.data() || {};
+      onActiveCall(mapActiveCall(data.activeCall));
+    },
+    (error) => {
+      onError?.(error);
+    }
+  );
+}
+
 /**
  * Ghi bản ghi ping mới lên Firestore collection `pings`.
  * Ghi đồng thời cả `senderName` (app Android đang đọc) và `nickname`.
@@ -387,12 +532,13 @@ export async function recordPingAsync({
   message,
   sentToCount = 0,
   senderDeviceId = '',
+  callId = '',
 }) {
   const { db, fs } = await ensureFirestoreAsync();
   const cleanName = String(nickname || '').trim();
   const nowMs = Date.now();
 
-  const docRef = await fs.addDoc(fs.collection(db, FIRESTORE_COLLECTIONS.PINGS), {
+  const payload = {
     roomCode: normalizeRoomCode(roomCode),
     senderName: cleanName,
     nickname: cleanName,
@@ -403,7 +549,12 @@ export async function recordPingAsync({
     senderDeviceId: String(senderDeviceId || ''),
     createdAtMs: nowMs,
     createdAt: fs.serverTimestamp(),
-  });
+  };
+  if (callId) {
+    payload.callId = String(callId);
+  }
+
+  const docRef = await fs.addDoc(fs.collection(db, FIRESTORE_COLLECTIONS.PINGS), payload);
 
   return { id: docRef.id, createdAtMs: nowMs };
 }
@@ -421,6 +572,7 @@ export async function trySendExpoPushToAndroidAsync({
   nickname,
   gameName,
   message,
+  callId = '',
 }) {
   if (!Array.isArray(tokens) || tokens.length === 0) {
     return { sentCount: 0, failedCount: 0, blockedByCors: false };
@@ -455,6 +607,7 @@ export async function trySendExpoPushToAndroidAsync({
         senderName: callerName,
         gameName,
         message,
+        callId: String(callId || ''),
         sentAt,
       },
     }));
@@ -541,6 +694,7 @@ export async function trySendWebPushToBrowsersAsync({
   gameName,
   message,
   pingId = '',
+  callId = '',
 }) {
   if (!Array.isArray(tokens) || tokens.length === 0) {
     return { sentCount: 0, failedCount: 0, skipped: true, reason: 'no-tokens' };
@@ -579,6 +733,7 @@ export async function trySendWebPushToBrowsersAsync({
         title,
         body,
         pingId,
+        callId: String(callId || ''),
         sentAt,
       }),
       signal: controller ? controller.signal : undefined,
@@ -668,6 +823,7 @@ export async function subscribeRecentRoomPingsAsync(roomCode, onPings, onError) 
             senderDeviceId:
               typeof data.senderDeviceId === 'string' ? data.senderDeviceId : '',
             sentToCount: typeof data.sentToCount === 'number' ? data.sentToCount : 0,
+            callId: typeof data.callId === 'string' ? data.callId : '',
             createdAtMs: extractCreatedAtMs(data.createdAt, data.createdAtMs),
           };
         })
