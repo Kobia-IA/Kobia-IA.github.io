@@ -1,6 +1,6 @@
 /* Squad Ping Web — Firebase Cloud Messaging + PWA Service Worker (chạy nền) */
 const FIREBASE_SDK_VERSION = '13.5.1';
-const CACHE_NAME = 'squad-ping-web-v11';
+const CACHE_NAME = 'squad-ping-web-v12';
 
 const APP_SHELL = [
   './',
